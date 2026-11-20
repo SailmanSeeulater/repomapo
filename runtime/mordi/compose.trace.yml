@@ -1,0 +1,48 @@
+# Phase 0 of runtime tracing: Mordi as it is, plus the OpenTelemetry Java agent and a trace
+# viewer. Laid over Mordi's own docker-compose.yml by trace.sh, so nothing in Mordi changes.
+#
+# The agent's default instrumentation, plus Spring controller spans (off by default in 2.x),
+# plus, when there is one, a list of methods to trace generated from repomapo's index. No code
+# in Mordi changes.
+services:
+  backend:
+    image: mordi-backend:trace
+    environment:
+      # The Dockerfile's memory caps, with metaspace raised for the agent's own classes.
+      JAVA_TOOL_OPTIONS: >-
+        -javaagent:/otel/opentelemetry-javaagent.jar
+        -Xmx256m -Xss512k -XX:MaxMetaspaceSize=256m -XX:ReservedCodeCacheSize=64m
+        -XX:MaxDirectMemorySize=64m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError
+      OTEL_SERVICE_NAME: mordi-backend
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      # Jaeger takes traces only.
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      OTEL_TRACES_SAMPLER: always_on
+      OTEL_BSP_SCHEDULE_DELAY: "500"
+      OTEL_INSTRUMENTATION_COMMON_CONTROLLER_TELEMETRY_ENABLED: "true"
+      # The methods in between, listed from repomapo's index by runtime/methods.mjs (trace.sh reads
+      # .cache/otel/methods.txt when it is there). Empty means free tracing only.
+      OTEL_INSTRUMENTATION_METHODS_INCLUDE: ${OTEL_METHODS:-}
+      APP_URL: http://localhost:3000
+    volumes:
+      - ${OTEL_AGENT_DIR:?run this through trace.sh}:/otel:ro
+    mem_limit: 768m
+    restart: "no"
+    depends_on:
+      - postgres
+      - redis
+      - jaeger
+
+  postgres:
+    restart: "no"
+  redis:
+    restart: "no"
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: mordi-trace-jaeger
+    ports:
+      - "127.0.0.1:16686:16686"
+    restart: "no"

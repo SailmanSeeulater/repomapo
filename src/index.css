@@ -395,3 +395,25 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .palette-row hr { position: absolute; left: 10px; right: 10px; bottom: -1px; margin: 0; border: 0; border-top: 1px solid var(--rule); }
 .palette footer { flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 9px 16px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; }
 @media (max-width: 520px) { .palette footer { display: none; } }
+
+/* runs: real requests and timer runs, replayed on the board */
+.sp-live { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--thread); animation: sp-blink 1.4s ease-in-out infinite; vertical-align: 1px; }
+@keyframes sp-blink { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .sp-live { animation: none; } }
+.sp-livebtn { margin: 0 4px 8px; align-self: flex-start; }
+.sp-run b { white-space: nowrap; }
+.sp-run.bad b em, .sp-run.bad b { color: var(--thread); }
+.chip.bad { color: var(--thread); }
+.sp-link { border: 0; padding: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.sp-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: 12.5px; }
+.sp-log li { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 3px 6px; border-radius: 5px; color: var(--muted); cursor: default; }
+.sp-log li.on { color: var(--ink); cursor: pointer; }
+.sp-log li.on:hover { background: var(--sunk); }
+.sp-log li.here { background: var(--sunk); color: var(--ink); }
+.sp-log li.here.on { box-shadow: inset 2px 0 0 var(--thread); }
+.sp-log li.bad span { color: var(--thread); }
+.sp-log small { flex: none; min-width: 18px; font-size: 10.5px; font-family: var(--font-mono); color: var(--faint); text-align: right; }
+.sp-log li.on small { color: var(--thread); }
+.sp-log span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-log li.db span { font-family: var(--font-mono); font-size: 11.5px; }
+.sp-log b { flex: none; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }

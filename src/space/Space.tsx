@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { qualifiedName } from '../data/callGraph'
 import { ENTRY_KINDS, entryPoints, flowFrom, type Entry } from '../data/flows'
+import { duration, functionName, matchRun, methodKeys, spanLine, spanSort, type Run } from '../data/runtime'
 import { describeSymbol } from '../fn/describe'
 import { Go, toFunction, toThreads } from '../nav'
 import { useTheme } from '../theme'
 import type { Index, Sym } from '../types'
 import { buildModel, orbit as orbitLayout, systems, type Body, type Orbit, type Pt, type SNode, type Systems } from './layout'
+import { useRuns } from './useRuns'
 
 type Role = 'all' | 'entry' | 'hub' | 'leaf'
 const ROLES: [Role, string, string][] = [
@@ -20,6 +22,10 @@ const DUR = 520
 const LIST = 7
 /** How many starting points of a kind are listed before "Show all". */
 const FEW = 6
+/** How long the dot takes to run along one call, in a replay and in a live pulse (ms). */
+const HOP = 420
+/** How long a playing run or flow stays on each step (ms). */
+const BEAT = 900
 
 /** A folder's colour: hues a golden angle apart, so neighbours in the list never look alike. */
 export const dirColor = (dir: number, dark: boolean) => `hsl(${Math.round((205 + dir * 137.508) % 360)} ${dark ? 62 : 58}% ${dark ? 68 : 42}%)`
@@ -50,9 +56,16 @@ interface Scene {
   dirsOn: Set<number>
   wires: boolean
   dark: boolean
-  /** The flow being followed: its functions in step order, the step each one is, and the calls between them. */
+  /** The flow or run being followed: its functions in step order, the step each one is, and the calls between them. */
   flow: Route | null
   step: number
+}
+
+/** A run that just happened, played once along its calls while the board is live. */
+interface Pulse {
+  links: [number, number][]
+  nodes: number[]
+  t0: number
 }
 
 interface Route {
@@ -108,13 +121,50 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   const [allOf, setAllOf] = useState<Set<string>>(() => new Set())
   const flowing = flow && mode === 'systems' && !!centre
   const flowed = useMemo(() => (flowing && centre ? flowFrom(index, centre.sym) : null), [flowing, centre, index])
-  const route = useMemo<Route | null>(() => {
+  const flowRoute = useMemo<Route | null>(() => {
     if (!flowed) return null
     const ids = flowed.steps.map((st) => model.byId.get(st.sym.id)!.i)
     return { ids, no: new Map(ids.map((id, n) => [id, n])), links: flowed.steps.slice(1).map((st, n) => ({ a: ids[st.parent], b: ids[n + 1], impl: st.impl })) }
   }, [flowed, model])
+  // real runs: recorded, or live from a local Jaeger
+  const keys = useMemo(() => methodKeys(index), [index])
+  const routeOf = useCallback(
+    (run: Run): Route | null => {
+      const m = matchRun(run, keys)
+      const node = (id: string) => model.byId.get(id)?.i
+      const ids = m.order.map(node).filter((i): i is number => i != null)
+      if (!ids.length) return null
+      const links = m.links.flatMap((l) => (node(l.a) != null && node(l.b) != null ? [{ a: node(l.a)!, b: node(l.b)!, impl: false }] : []))
+      return { ids, no: new Map(ids.map((id, n) => [id, n])), links }
+    },
+    [keys, model],
+  )
+  const onArrive = useCallback(
+    (run: Run) => {
+      const r = routeOf(run)
+      if (!r) return
+      const s = live.current
+      s.pulses.push({ links: r.links.map((l) => [l.a, l.b]), nodes: r.ids, t0: performance.now() })
+      if (s.pulses.length > 12) s.pulses.shift()
+      invalidate()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [routeOf],
+  )
+  const runs = useRuns(onArrive)
+  // runs of some other program (another index's recording) are not offered
+  const shownRuns = useMemo(() => runs.runs.filter((r) => routeOf(r)), [runs.runs, routeOf])
+  const [runsOn, setRunsOn] = useState(false)
+  const [runQ, setRunQ] = useState('')
+  const [runId, setRunId] = useState<string | null>(null)
+  const run = runId && mode === 'systems' ? (shownRuns.find((r) => r.id === runId) ?? null) : null
+  const matched = useMemo(() => (run ? matchRun(run, keys) : null), [run, keys])
+  const runRoute = useMemo(() => (run ? routeOf(run) : null), [run, routeOf])
+  const route = runRoute ?? flowRoute
+  const following = !!route
   const [step, setStep] = useState(0)
   const at = route ? Math.min(step, route.ids.length - 1) : 0
+  const [playing, setPlaying] = useState(false)
 
   const q = query.trim().toLowerCase()
   const match = useCallback(
@@ -148,6 +198,9 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     colors: {} as Record<string, string>,
     font: 'sans-serif',
     widths: new Map<string, number>(),
+    pulses: [] as Pulse[],
+    /** When the current step began, for the dot that runs into it. */
+    stepT0: 0,
   })
   /** Set by a click on the board, so picking a function you are looking at does not move the camera. */
   const quiet = useRef(false)
@@ -361,6 +414,67 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     }
     const cur = p.flow ? p.flow.ids[p.step] : p.sel
 
+    /** A point on the curve line() draws from a to b, `t` of the way along. */
+    const along = (a: Dot, b: Dot, t: number) => {
+      const ax = X(a.x), ay = Y(a.y), bx = X(b.x), by = Y(b.y)
+      const cx = (ax + bx) / 2 - (by - ay) * 0.14, cy = (ay + by) / 2 + (bx - ax) * 0.14
+      const u = 1 - t
+      return [u * u * ax + 2 * u * t * cx + t * t * bx, u * u * ay + 2 * u * t * cy + t * t * by]
+    }
+    // drawn after the functions, so a dot is never under one
+    const sparks: [number, number, number][] = []
+    const spark = (x: number, y: number, alpha: number) => void sparks.push([x, y, alpha])
+    const drawSpark = (x: number, y: number, alpha: number) => {
+      ctx.globalAlpha = alpha * 0.25
+      ctx.fillStyle = c.thread
+      circle(x, y, 9)
+      ctx.fill()
+      ctx.globalAlpha = alpha
+      circle(x, y, 4)
+      ctx.fill()
+    }
+    // the dot that runs along the call into the step just reached
+    if (p.flow && s.sysA > 0.5 && !calm) {
+      const into = p.flow.links.find((l) => l.b === cur)
+      const t = (now - s.stepT0) / HOP
+      if (into && t < 1 && at(into.a) && at(cur)) {
+        const [x, y] = along(at(into.a)!, at(cur)!, ease(Math.max(0, t)))
+        spark(x, y, 1)
+        again = true
+      }
+    }
+    // live: each run that comes in plays once along its calls
+    if (s.pulses.length && p.mode === 'systems' && s.sysA > 0.5) {
+      s.pulses = s.pulses.filter((q) => now - q.t0 < (q.links.length + 1) * 110 + HOP + 600)
+      for (const q of s.pulses) {
+        const age = now - q.t0
+        const fade = Math.max(0, 1 - Math.max(0, age - (q.links.length * 110 + HOP)) / 600)
+        ctx.strokeStyle = c.thread
+        ctx.lineWidth = 1.2
+        q.links.forEach(([a, b], j) => {
+          const t = (age - j * 110) / HOP
+          const A = at(a), B = at(b)
+          if (t <= 0 || !A || !B) return
+          ctx.globalAlpha = 0.45 * fade
+          line(A, B, 0.14)
+          if (t < 1 && !calm) {
+            const [x, y] = along(A, B, ease(t))
+            spark(x, y, fade)
+          }
+        })
+        for (const i of q.nodes) {
+          const d = at(i)
+          if (!d) continue
+          ctx.globalAlpha = 0.7 * fade
+          ctx.strokeStyle = c.thread
+          ctx.lineWidth = 1.5
+          circle(X(d.x), Y(d.y), Math.max(p.nodes[i].r * k, 2) + 3)
+          ctx.stroke()
+        }
+      }
+      if (s.pulses.length) again = true
+    }
+
     const focus = p.mode === 'systems' ? (s.hover >= 0 ? s.hover : p.flow ? -1 : p.sel) : -1
     const near = focus >= 0 && at(focus) ? new Set([focus, ...p.nodes[focus].ins, ...p.nodes[focus].outs]) : null
     if (near) {
@@ -393,6 +507,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     }
     if (s.hover >= 0 && s.hover !== cur) ring(s.hover, c.muted, 1.5)
     if (cur >= 0) ring(cur, c.ink, 2)
+    for (const [x, y, alpha] of sparks) drawSpark(x, y, alpha)
 
     // names, the most connected first, none on top of another
     const boxes: number[][] = []
@@ -463,7 +578,8 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     const wide = s.w > 760
     // in an orbit the names hang off both sides, so they get room of their own
     const names = scene.current.orb && wide ? 190 : 0
-    return { t: wide ? 124 : 276, l: (startOn && wide && !scene.current.orb ? 332 : 24) + names, r: (centre && wide ? 356 : 24) + names, b: 92 + (centre && !wide ? s.h * 0.34 : 0) }
+    const card = !!centre || !!run
+    return { t: wide ? 124 : 276, l: ((startOn || runsOn) && wide && !scene.current.orb ? 332 : 24) + names, r: (card && wide ? 356 : 24) + names, b: 92 + (card && !wide ? s.h * 0.34 : 0) }
   }
   const flyTo = (to: View, instant = false) => {
     const s = live.current
@@ -539,7 +655,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     },
     file: (b) => fitBodies([b]),
     clear: () => {
-      if (mode === 'systems' && centre && !flowing) onSelect(null, 'pick', false)
+      if (mode === 'systems' && centre && !following) onSelect(null, 'pick', false)
     },
   }
 
@@ -712,7 +828,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   useEffect(() => {
     if (lastSel.current === selected) return
     lastSel.current = selected
-    if (flowing) return void (quiet.current = false)
+    if (following) return void (quiet.current = false)
     if (!quiet.current) return void (mode === 'systems' && selected >= 0 && showNode(selected))
     quiet.current = false
     // clicked on the board: it stays put, unless the panel that just opened would cover the function
@@ -731,14 +847,25 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   // a flow starts at its first step with all of it in view; each step after that is brought in if it is out of sight
   useEffect(() => {
     setStep(0)
+    setPlaying(false)
     if (route) fitFlow()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route])
-  const stepRow = useRef<HTMLButtonElement>(null)
+  // playing: one step a beat, stopping at the end
   useEffect(() => {
+    if (!playing || !route) return
+    if (at >= route.ids.length - 1) return setPlaying(false)
+    const timer = setTimeout(() => setStep(at + 1), at === 0 ? BEAT / 2 : BEAT)
+    return () => clearTimeout(timer)
+  }, [playing, at, route])
+  const stepRow = useRef<HTMLButtonElement>(null)
+  const logRow = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    live.current.stepT0 = performance.now()
     const spot = route && sys.pos.get(route.ids[at])
     if (spot && at > 0) bringIn(spot)
     if (at > 0) stepRow.current?.scrollIntoView({ block: 'nearest' })
+    if (at > 0) logRow.current?.scrollIntoView({ block: 'nearest' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at])
 
@@ -751,7 +878,22 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   const pick = (n: SNode) => onSelect(n.sym, mode === 'orbit' ? 'orbit' : 'pick', mode === 'orbit')
   const follow = (sym: Sym) => {
     if (live.current.w <= 760) setStartOn(false)
+    setRunId(null)
     onSelect(sym, 'flow', true)
+  }
+  /** Replays a run on the board. A function picked or a flow being followed gives way to it. */
+  const replay = (r: Run) => {
+    if (live.current.w <= 760) setRunsOn(false)
+    setRunId(r.id)
+    if (centre) onSelect(null, 'pick', flowing)
+  }
+  const showStart = (on: boolean) => {
+    setStartOn(on)
+    if (on) setRunsOn(false)
+  }
+  const showRuns = (on: boolean) => {
+    setRunsOn(on)
+    if (on) setStartOn(false)
   }
   const go = (by: number) => route && setStep((n) => clamp(n + by, 0, route.ids.length - 1))
   const toggleDir = (dir: number) => {
@@ -773,13 +915,19 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     if (e.key === 'Escape') {
       if (typing && query) setQuery('')
       else if (mode === 'orbit' && centre) onSelect(centre.sym, 'pick', true)
+      else if (run) setRunId(null)
       else if (flowing) onSelect(null, 'pick', true)
       else if (centre) onSelect(null, 'pick', false)
       return
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return
     if (route && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      setPlaying(false)
       go(e.key === 'ArrowRight' ? 1 : -1)
+      return e.preventDefault()
+    }
+    if (route && e.key === ' ' && (e.target as HTMLElement).tagName !== 'BUTTON') {
+      setPlaying(!playing)
       return e.preventDefault()
     }
     const s = live.current
@@ -852,6 +1000,36 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   const stepFiles = flowed ? new Set(flowed.steps.map((st) => st.sym.def.file)).size : 0
   const entryNow = flowing && centre ? entries.find((e) => e.sym === centre.sym) : undefined
 
+  // the runs panel and the run card
+  const rq = runQ.trim().toLowerCase()
+  const listed = rq ? shownRuns.filter((r) => r.label.toLowerCase().includes(rq) || String(r.status ?? '').startsWith(rq)) : shownRuns
+  const clock = (us: number) => new Date(us / 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const runRow = (r: Run) => {
+    const space = r.kind === 'http' ? r.label.indexOf(' ') : -1
+    return (
+      <button key={r.id} className={`sp-row sp-run${r.error ? ' bad' : ''}`} aria-pressed={r.id === run?.id} onClick={() => replay(r)} title={`${r.label}, ${duration(r.dur)}, at ${clock(r.start)}`}>
+        {space > 0 ? (
+          <span>
+            <small>{r.label.slice(0, space)}</small> {r.label.slice(space + 1)}
+          </span>
+        ) : (
+          <span>
+            <small>timer</small> {r.label}
+          </span>
+        )}
+        <b>
+          {r.status != null && <em>{r.status} · </em>}
+          {duration(r.dur)}
+        </b>
+      </button>
+    )
+  }
+  const stepNode = route && run ? route.ids[at] : -1
+  const stepSym = stepNode >= 0 ? model.nodes[stepNode].sym.id : null
+  const stepSpans = run && matched ? run.spans.filter((_, i) => matched.sym[i] === stepSym) : []
+  const sameRoute = run?.kind === 'http' ? entries.find((e) => e.kind === 'http' && e.label === run.label) : undefined
+  const runFns = matched ? new Set(matched.sym.filter(Boolean)).size : 0
+
   if (!model.nodes.length)
     return (
       <div className="plate max-w-[72ch]">
@@ -880,9 +1058,14 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
         )}
         {entries.length > 0 && mode === 'systems' && (
           <div className="sp-seg">
-            <button aria-pressed={startOn} onClick={() => setStartOn(!startOn)} title="The places where work begins in this repo: routes, timers, listeners, main">
+            <button aria-pressed={startOn} onClick={() => showStart(!startOn)} title="The places where work begins in this repo: routes, timers, listeners, main">
               Start here
             </button>
+            {(shownRuns.length > 0 || runs.canLive) && (
+              <button aria-pressed={runsOn} onClick={() => showRuns(!runsOn)} title="Real requests and timer runs, traced while the program ran: replay one on the board">
+                Runs{runs.live && <i className="sp-live" aria-label="live" />}
+              </button>
+            )}
           </div>
         )}
         <div className="sp-find">
@@ -922,12 +1105,85 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
           </div>
         )}
         <p className="sp-note">
-          {filtered ? `${hits.length} of ${shown} stand out.` : flowed ? `${plural(flowed.steps.length, 'function')} in this flow.` : mode === 'orbit' ? `${plural(shown, 'function')} drawn${orb?.more ? `, ${orb.more} more left out` : ''}.` : `${plural(shown, 'function')} in ${plural(sys.files.length, 'file')}.`}
+          {filtered ? `${hits.length} of ${shown} stand out.` : run && runRoute ? `${plural(runRoute.ids.length, 'function')} ran on the board.` : flowed ? `${plural(flowed.steps.length, 'function')} in this flow.` : mode === 'orbit' ? `${plural(shown, 'function')} drawn${orb?.more ? `, ${orb.more} more left out` : ''}.` : `${plural(shown, 'function')} in ${plural(sys.files.length, 'file')}.`}
           {filtered && (
             <button onClick={reset}>Reset</button>
           )}
         </p>
       </div>
+
+      {run && matched && runRoute && (
+        <aside className="sp-card" aria-label={`The run of ${run.label}`}>
+          <header>
+            <span className="chip">{run.kind === 'job' ? 'Timer run' : 'Request'}</span>
+            {run.status != null && <span className={`chip${run.error ? ' bad' : ''}`}>{run.status}</span>}
+            <span className="chip">{clock(run.start)}</span>
+            <button className="icon-btn ml-auto h-7 w-7 flex-none" onClick={() => setRunId(null)} aria-label="Leave the run" title="Leave the run (Esc)">
+              ✕
+            </button>
+          </header>
+          <h2>{run.label}</h2>
+          <p className="sp-says">
+            Took {duration(run.dur)}. {plural(run.spans.length, 'step')} were traced; {plural(runRoute.ids.length, 'function')} of this repo are on the board, numbered in the order they ran.
+            {matched.named > matched.found && ` ${matched.named - matched.found} traced calls are to code outside the index.`}
+          </p>
+          {sameRoute && (
+            <p className="sp-says">
+              <button className="sp-link" onClick={() => follow(sameRoute.sym)}>
+                Compare with its flow
+              </button>{' '}
+              from Start here: {plural(sameRoute.reach, 'function')} it could reach, {runFns} that ran this time.
+            </p>
+          )}
+          <div className="sp-stepper">
+            <button className="btn" onClick={() => (setPlaying(false), go(-1))} disabled={at === 0} title="The step before (←)">
+              ←
+            </button>
+            <button className="btn primary" onClick={() => (at >= runRoute.ids.length - 1 && setStep(0), setPlaying(!playing))} title="Play the run step by step (Space)">
+              {playing ? 'Pause' : at >= runRoute.ids.length - 1 ? 'Replay' : 'Play'}
+            </button>
+            <span>
+              Step {at + 1} of {runRoute.ids.length}
+            </span>
+            <button className="btn" onClick={() => (setPlaying(false), go(1))} disabled={at === runRoute.ids.length - 1} title="The next step (→)">
+              →
+            </button>
+          </div>
+          {stepNode >= 0 && (
+            <div className="sp-now">
+              <b>{model.nodes[stepNode].qname}</b>
+              <span>
+                {stepSpans.length > 1 ? `Ran ${stepSpans.length} times, ${duration(stepSpans.reduce((t, x) => t + x.dur, 0))} in all.` : `Ran for ${duration(stepSpans[0]?.dur ?? 0)}.`} {base(index.files[model.nodes[stepNode].file].path)}:{model.nodes[stepNode].sym.def.line}
+              </span>
+              <div className="sp-acts">
+                <Go to={toFunction(index, model.nodes[stepNode].sym)} className="btn">
+                  Read the code
+                </Go>
+                <button className="btn" onClick={() => (setRunId(null), onSelect(model.nodes[stepNode].sym, 'orbit', true))}>
+                  Its orbit
+                </button>
+              </div>
+            </div>
+          )}
+          <h3>What happened</h3>
+          <ol className="sp-log">
+            {run.spans.map((sp, i) => {
+              const own = matched.owner[i] >= 0 ? matched.sym[matched.owner[i]] : null
+              const node = own ? model.byId.get(own)?.i : undefined
+              const here = own != null && own === stepSym
+              const head = here && matched.sym[i] === stepSym && run.spans.findIndex((_, j) => matched.sym[j] === stepSym) === i
+              const sort = spanSort(sp)
+              return (
+                <li key={sp.id} ref={head ? logRow : undefined} className={`${sort}${here ? ' here' : ''}${matched.sym[i] ? ' on' : ''}${sp.error ? ' bad' : ''}`} style={{ paddingLeft: 6 + Math.min(matched.depth[i], 8) * 10 }} onClick={() => node != null && runRoute.no.has(node) && (setPlaying(false), setStep(runRoute.no.get(node)!))} title={functionName(sp) ?? sp.name}>
+                  <small>{sort === 'db' ? String(sp.attrs['db.system.name'] ?? sp.attrs['db.system'] ?? 'db') : sort === 'request' ? 'in' : sort === 'call' ? 'out' : matched.sym[i] ? String(runRoute.no.get(node!)! + 1) : ''}</small>
+                  <span>{sort === 'db' ? spanLine(sp).replace(/^[^:]+: /, '') : spanLine(sp)}</span>
+                  <b>{duration(sp.dur)}</b>
+                </li>
+              )
+            })}
+          </ol>
+        </aside>
+      )}
 
       {centre && flowed && stepNow && (
         <aside className="sp-card" aria-label={`The flow from ${centre.qname}`}>
@@ -1052,7 +1308,34 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
         </aside>
       )}
 
-      <div className={`sp-side${centre ? ' with-card' : ''}`}>
+      <div className={`sp-side${centre || run ? ' with-card' : ''}`}>
+      {runsOn && mode === 'systems' && (
+        <section className="sp-start" aria-label="Runs">
+          <header>
+            <h2>Runs</h2>
+            <button className="icon-btn h-7 w-7 flex-none" onClick={() => setRunsOn(false)} aria-label="Close">
+              ✕
+            </button>
+          </header>
+          <p>
+            {runs.live
+              ? 'Live from Jaeger: each request lights up its path on the board as it happens. Pick one to replay it.'
+              : runs.source === 'recording'
+                ? 'Requests and timer runs recorded while the program ran. Pick one to replay it step by step.'
+                : 'No runs yet. Turn on live to read them from a local Jaeger.'}
+          </p>
+          {runs.canLive && (
+            <button className={`btn${runs.live ? ' primary' : ''} sp-livebtn`} onClick={() => runs.setLive(!runs.live)} title="Read new traces from the Jaeger at localhost:16686 every couple of seconds">
+              {runs.live ? 'Live: on' : 'Go live'}
+            </button>
+          )}
+          {shownRuns.length > FEW && <input type="search" value={runQ} onChange={(e) => setRunQ(e.target.value)} placeholder={`Filter ${shownRuns.length} runs`} aria-label="Filter the runs" />}
+          <div className="sp-list">
+            {listed.slice(0, 300).map(runRow)}
+            {shownRuns.length > 0 && !listed.length && <p>No run matches.</p>}
+          </div>
+        </section>
+      )}
       {startOn && mode === 'systems' && entries.length > 0 && (
         <section className="sp-start" aria-label="Start here">
           <header>
@@ -1105,7 +1388,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
       </div>
 
       <div className="sp-zoom">
-        <span>{flowed ? 'Drag to move, scroll to zoom, ← → to step through the flow' : 'Drag to move, scroll to zoom, double-click a function for its orbit'}</span>
+        <span>{run ? 'Space plays the run, ← → step through it' : flowed ? 'Drag to move, scroll to zoom, ← → to step through the flow' : 'Drag to move, scroll to zoom, double-click a function for its orbit'}</span>
         <button onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out" title="Zoom out (-)">
           −
         </button>
