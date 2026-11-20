@@ -32,6 +32,7 @@ Needs Docker, Node, and Mordi checked out next to this repo (`../mordi`, or set 
    runtime/mordi/trace.sh up
    node runtime/mordi/traffic.mjs
    node runtime/summarize.mjs mordi-backend --minutes 5
+   node runtime/save.mjs mordi-backend --minutes 5
    ```
 
    Jaeger's own UI is at http://localhost:16686. `runtime/mordi/trace.sh down -v` stops it all
@@ -50,7 +51,11 @@ calendar feeds and the admin page stay off because their keys are not set.
 | `mordi/traffic.mjs` | A fixed walk through the API: sign-up, a goal shared with a second user, to-dos, notes, an event, a password change, an export, sign-out and back in, a reset request |
 | `methods.mjs` | Turns an index into the agent's `methods.include` list |
 | `summarize.mjs` | Prints Jaeger's traces as indented plain-English lines, and a tally by kind |
-| `record.mjs` | Saves Jaeger's runs as a recording the board replays (`public/data/runtime.json`) |
+| `save.mjs` | Saves the runs a Jaeger already holds as a recording the board replays (`public/data/runtime.json`) |
+| `record.mjs` | `npm run record`: phase 2, below |
+| `lib/compose.mjs` | Turns a repo's resolved compose setup into a traced one |
+| `lib/recording.mjs` | Reads runs from Jaeger, writes them as OTLP JSON |
+| `lib/routes.mjs` | Start here's routes, read with the app's own TypeScript under Node |
 
 ## What phase 0 found
 
@@ -100,7 +105,7 @@ run (its flow from the source) with what *did*.
 
 Runs come from two places:
 
-- **A recording.** `node runtime/record.mjs mordi-backend --minutes 30` saves the runs Jaeger
+- **A recording.** `npm run record` (phase 2), or `node runtime/save.mjs mordi-backend --minutes 30`, saves the runs Jaeger
   holds as OTLP JSON in `public/data/runtime.json`, next to the index. No backend is needed to
   replay it. Like `threads.json`, it carries the indexed repo's SQL and routes, so it is
   gitignored and never deployed.
@@ -118,3 +123,47 @@ How a trace is matched (`src/data/runtime.ts`):
 - SQL, Redis and outgoing calls belong to the function they ran under.
 - Traces with no request or job at the top and no function in them (the program starting) are
   left out.
+
+## Phase 2: record any repo with a compose file
+
+```bash
+npm run record -- ../some-repo --index public/data/threads.json --traffic my-traffic.mjs
+```
+
+It reads the repo's compose setup through `docker compose config`, adds the agent to every JVM
+service and Jaeger beside them, builds and starts it, makes traffic, saves the runs to
+`public/data/runtime.json` and takes it all down. Phase 0's `trace.sh` and its override file
+are this, written by hand for Mordi. The same Mordi walk through `npm run record` gave 36 runs
+and 844 spans, 404 of 447 function spans matched, with nothing left running after.
+
+Traffic, the first that applies:
+
+| Option | Traffic |
+| --- | --- |
+| `--traffic <script>` | Runs it with the program's address as its argument (and as `API`). `runtime/mordi/traffic.mjs` is one. |
+| `--for <seconds>` | Waits while you use the program yourself. |
+| `--index` alone | A GET to each route of the index, `{params}` as 1: a smoke test. Signed out, most stop at the auth check (Mordi: 18 × 401), so the runs never reach your code. |
+| nothing | Waits for Enter while you use it. |
+
+Other options: `--service <name>` (repeatable) when it cannot tell which services are JVMs,
+`--file` for a compose file under another name, `--keep` to leave it running, `--dry-run` to
+write the compose setup to `.cache/record/<repo>/compose.json` and stop, `--timeout` for a slow
+start (300 s).
+
+**This builds and runs the repo's code on your machine.** Only point it at code you would run
+anyway. What it does to keep that contained:
+
+- Everything is compose project `repomapo-<repo>`. Compose's resolved config names volumes and
+  networks after the repo (`mordi_postgres_data`); those names are dropped, so the recording gets
+  volumes of its own and `down -v` never touches the repo's data. It refuses external volumes.
+- `container_name` and restart policies are dropped. A service it builds gets an image tag of its
+  own, so a registry tag the repo pulls (`ghcr.io/...:latest`) is never overwritten.
+- Every published port moves to 127.0.0.1, and to a free port when its own is taken.
+- The repo's `.env` and your shell's variables are not passed in: a repo of your own may keep real
+  keys there. Variables named like passwords and secrets get made-up values, kept in
+  `.cache/record/<repo>/secrets.json` so a rerun matches. Other keys stay blank, which usually
+  turns their feature off instead of calling out with a fake key.
+
+Only the Java agent is wired up so far: a repo needs at least one JVM service. Node and Python
+have agents that switch on the same way (an environment variable and a package in the image),
+but they need the image changed, which is a step further.
