@@ -23,6 +23,9 @@ html:has(.v-map), html:has(.v-map) body { height: 100%; overflow: hidden; oversc
   .region.open { cursor: pointer; }
   .region.open:hover { fill: var(--land-hover); }
   .region.aside { fill: color-mix(in srgb, var(--land) 45%, var(--bg)); }
+  .on-front { --land: var(--front); --land-hover: var(--front-hover); }
+  .on-back { --land: var(--back); --land-hover: var(--back-hover); }
+  :is(.name, .pin):is(.on-front, .on-back) { --muted: color-mix(in srgb, var(--ink) 78%, var(--land)); }
   .ties path { fill: none; stroke-linecap: round; pointer-events: none; animation: map-come 160ms both; }
   .ties .there { stroke: var(--thread); }
   .ties .back { stroke: var(--faint); }
@@ -58,6 +61,7 @@ html:has(.v-map), html:has(.v-map) body { height: 100%; overflow: hidden; oversc
   .roads path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; pointer-events: none; }
   .roads .ahead { stroke: color-mix(in srgb, var(--faint) 38%, var(--land)); stroke-width: 2; }
   .roads .done { stroke: var(--faint); stroke-width: 2; }
+  .keyed .roads .ahead { stroke: var(--faint); }
   .roads .now { stroke: var(--thread); stroke-width: 3; }
   .roads.maybe path { stroke-dasharray: 0.1 7; stroke-width: 3; }
   .roads { animation: map-come 250ms 100ms both; }
@@ -88,6 +92,10 @@ html:has(.v-map), html:has(.v-map) body { height: 100%; overflow: hidden; oversc
 
   .fit { position: absolute; left: 14px !important; top: auto !important; bottom: 14px; height: 34px; padding: 0 14px !important; border-radius: 17px; background: var(--panel) !important; box-shadow: 0 0 0 1px var(--rule); font-size: 13px !important; animation: map-come 200ms both; }
   .fit:hover { background: var(--sunk) !important; }
+
+  main > .side-key { position: absolute; z-index: 5; left: 14px; bottom: 16px; animation: map-come 250ms both; }
+  .keyed .fit { bottom: 56px; }
+  .keyed .side-key button { background: var(--land); }
 
   /* ---------- search ---------- */
   .search { position: absolute; z-index: 20; top: 16px; left: var(--middle); width: var(--pill); translate: -50% 0; transition: left 250ms, width 250ms; }

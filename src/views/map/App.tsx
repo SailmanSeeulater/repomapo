@@ -7,6 +7,7 @@ import { FunctionSheet, StepSheet } from './Sheet'
 import { cap, Stage, still } from './Stage'
 import { beginnings, makeTrip } from './trip'
 import type { ViewProps } from '../PlainViews'
+import { SideKey, type Pick } from '../SideKey'
 import { useStill } from '../still'
 import './style.css'
 
@@ -45,6 +46,7 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
   const hold = useStill((s) => s.still)
   const [playing, setPlaying] = useState(false)
   const [moved, setMoved] = useState(false)
+  const [picked, setPicked] = useState<Pick | null>(null)
   const parts = useMemo(() => model.folders.flatMap((f) => f.parts), [model])
   const first = useMemo(() => beginnings(model), [model])
 
@@ -158,7 +160,7 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
   const lost = !atRest || !(place.thing || place.function || place.folder) ? null : 'That link points at something that is not in this code. Try one of these:'
 
   return (
-    <main style={{ '--taken': `${taken}px`, '--middle': `${middle}px`, '--pill': `${pill}px` } as React.CSSProperties} className={beside ? 'beside' : 'below'}>
+    <main style={{ '--taken': `${taken}px`, '--middle': `${middle}px`, '--pill': `${pill}px` } as React.CSSProperties} className={`${beside ? 'beside' : 'below'}${model.sided ? ' keyed' : ''}`}>
       <h1 className="sr">A map of {model.repo}</h1>
       <Search model={model} field={field} open={searching} setOpen={setSearching} showing={showing} address={thing ? (thing.path ? thing.trigger : null) : null} onThing={openThing} onFn={openFn} onLeave={leave} onRepo={onRepo} />
       {atRest && !searching && !moved && (
@@ -191,6 +193,7 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
         trip={trip}
         step={step}
         notes={notes}
+        picked={picked}
         onFolder={(f) => go({ folder: f.name })}
         onStop={(i) => {
           setPlaying(false)
@@ -199,6 +202,7 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
         onFn={openFn}
         onMoved={setMoved}
       />
+      {model.sided && <SideKey folders={model.folders} picked={trip ? null : picked} onPick={(p) => (setPicked(p), (trip || fn || folder) && p && leave())} />}
       {trip && (
         <StepSheet
           model={model}

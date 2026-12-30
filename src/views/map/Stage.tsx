@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Folder, Model, Part } from '../../data/model'
+import { SIDES } from '../../data/sides'
 import { ceiling, homes, N, nameFor, outline, road, tripLayout, type Box, type Pt, type Region, type Ring, type Size } from './geometry'
 import { handed, Sky } from './sky'
 import type { Trip } from './trip'
+import { isAway, sideClass, type Pick } from '../SideKey'
 
 interface Cam { x: number; y: number; k: number }
 /** Everything that glides: where the camera is, and the outline, name and strength of each region. */
@@ -23,6 +25,8 @@ export interface StageProps {
   trip: Trip | null
   step: number
   notes: Map<string, string>
+  /** The side of the app the reader picked out. */
+  picked: Pick | null
   onFolder(f: Folder): void
   onStop(i: number): void
   onFn(p: Part): void
@@ -61,7 +65,7 @@ const fitted = (b: Box, room: Box, most: number): Cam => {
   return { k, x: room.x + room.w / 2 - (b.x + b.w / 2) * k, y: room.y + room.h / 2 - (b.y + b.h / 2) * k }
 }
 
-export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, step, notes, onFolder, onStop, onFn, onMoved }: StageProps) {
+export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, step, notes, picked, onFolder, onStop, onFn, onMoved }: StageProps) {
   const root = useRef<HTMLDivElement>(null)
   const { x: lx, y: ly, w: lw, h: lh } = land
   /** How it all lies before anything has moved: which side of each other folders keep on a trip, and the size of their names. */
@@ -406,6 +410,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
   const forward = step > before.current
   useEffect(() => void (before.current = step), [step])
   const roads = plan ? plan.pins.slice(1).map((p, i) => road(plan.pins[i], p)) : []
+  const sides = useMemo(() => new Map(model.folders.map((f) => [f.path, f.side])), [model])
   /** Two pins with the same words also say which class each belongs to. */
   const twins = new Set(trip?.stops.map((s) => s.part.title).filter((t, i, all) => all.indexOf(t) !== i))
 
@@ -414,7 +419,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
       <svg width={size.w} height={size.h} aria-hidden="true">
         <g className="world">
           {model.folders.map((f) => (
-            <path key={f.path} data-region={f.path} className={`${trip || focus === f.path ? 'region' : 'region open'}${ties && ties.from !== f.path && !ties.to.has(f.path) ? ' aside' : ''}`} onPointerEnter={() => point(f.path)} onPointerLeave={() => point(null)} onClick={trip || focus === f.path ? undefined : tap(() => onFolder(f))} />
+            <path key={f.path} data-region={f.path} className={`${trip || focus === f.path ? 'region' : 'region open'}${ties && ties.from !== f.path && !ties.to.has(f.path) || (!ties && !trip && isAway(f.side, picked)) ? ' aside' : ''}${sideClass(f.side)}`} onPointerEnter={() => point(f.path)} onPointerLeave={() => point(null)} onClick={trip || focus === f.path ? undefined : tap(() => onFolder(f))} />
           ))}
           {ties && (
             <g className="ties" key={ties.from}>
@@ -439,7 +444,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
         const count = t ? (t.there && t.back ? `${t.there} calls in, ${t.back} back` : t.there ? `called ${times(t.there)}` : `calls it ${times(t.back)}`) : `${f.parts.length} ${f.parts.length === 1 ? 'function' : 'functions'}`
         const note = notes.get(f.path)
         return (
-          <button key={f.path} type="button" data-region={f.path} className={ties && ties.from !== f.path ? (t ? 'name tied' : 'name aside') : 'name'} style={{ '--size': `${(trip ? 14 : font).toFixed(1)}px`, maxWidth: trip ? undefined : wide } as CSSProperties} tabIndex={trip || focus === f.path ? -1 : 0} disabled={!!trip} onFocus={() => point(f.path)} onBlur={() => point(null)} onClick={tap(() => onFolder(f))}>
+          <button key={f.path} type="button" data-region={f.path} className={`${ties ? (ties.from === f.path ? 'name' : t ? 'name tied' : 'name aside') : !trip && isAway(f.side, picked) ? 'name aside' : 'name'}${sideClass(f.side)}`} aria-label={f.side && !trip ? `${cap(f.name)}, ${count}, ${SIDES[f.side].toLowerCase()}` : undefined} style={{ '--size': `${(trip ? 14 : font).toFixed(1)}px`, maxWidth: trip ? undefined : wide } as CSSProperties} tabIndex={trip || focus === f.path ? -1 : 0} disabled={!!trip} onFocus={() => point(f.path)} onBlur={() => point(null)} onClick={tap(() => onFolder(f))}>
             <b>{cap(f.name)}</b>
             {!trip && (box.w > 84 || t) && (
               <span>
@@ -459,7 +464,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
       ))}
       {plan &&
         trip!.stops.map((s, i) => (
-          <button key={`${key} ${i}`} type="button" data-pin={i} style={{ '--label': `${plan.label}px` } as CSSProperties} className={`pin${plan.tight ? ' tight' : ''}${plan.flip[i] ? ' flip' : ''}${i === step ? ' here' : i < step ? ' past' : ''}${trip!.run ? '' : ' maybe'}`} aria-current={i === step ? 'step' : undefined} onClick={tap(() => onStop(i))}>
+          <button key={`${key} ${i}`} type="button" data-pin={i} style={{ '--label': `${plan.label}px` } as CSSProperties} className={`pin${plan.tight ? ' tight' : ''}${plan.flip[i] ? ' flip' : ''}${i === step ? ' here' : i < step ? ' past' : ''}${trip!.run ? '' : ' maybe'}${sideClass(sides.get(paths.get(s.part.id)!))}`} aria-current={i === step ? 'step' : undefined} onClick={tap(() => onStop(i))}>
             <i>{i + 1}</i>
             <span>
               <b>{s.part.title}</b>

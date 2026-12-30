@@ -5,6 +5,7 @@ import { Diagram, type Go } from './Diagram'
 import { CodePanel } from './CodePanel'
 import { HOME, usePlace, type Place } from './place'
 import { storyOf, tell, titleOf } from './story'
+import { SideKey, type Pick } from '../SideKey'
 import './style.css'
 
 export interface Data {
@@ -53,6 +54,7 @@ function Page({ data }: { data: Data }) {
   const { model, arch, byName, nameOf, things } = data
   const [place, go] = usePlace()
   const [playing, setPlaying] = useState(false)
+  const [picked, setPicked] = useState<Pick | null>(null)
   const thing = place.see ? (things.get(place.see) ?? null) : null
   const story = useMemo(() => (thing ? storyOf(arch, thing, place.run) : null), [arch, thing, place.run])
   const last = story ? story.steps.length - 1 : 0
@@ -117,7 +119,7 @@ function Page({ data }: { data: Data }) {
           ) : (
             <>
               <h1>How {model.repo} works</h1>
-              <p className="sub">Each box is a folder of code. Work comes in at the top and is handed down{arch.boxes.has('db') ? ' to the database' : ''}. Click a box to look inside.</p>
+              <p className="sub">Each box is a folder of code{model.sided ? ', coloured by the side of the app it is on' : ''}. Work comes in at the top and is handed down{arch.boxes.has('db') ? ' to the database' : ''}. Click a box to look inside.</p>
               <div className="see">
                 <span id="see">{model.stats.runs ? 'See it happen:' : 'Follow one:'}</span>
                 {examples(model).map((t, i) => (
@@ -127,11 +129,12 @@ function Page({ data }: { data: Data }) {
                   </button>
                 ))}
                 <button className="btn quiet" onClick={() => go({ ...HOME, open: ['in'] })}>More</button>
+                {model.sided && <SideKey folders={[...arch.boxes.values()].filter((b) => b.kind === 'folder').flatMap((b) => b.folders)} picked={picked} onPick={setPicked} />}
               </div>
             </>
           )}
         </header>
-        <Diagram data={data} open={box?.id ?? null} story={story} now={now} jump={jump} />
+        <Diagram picked={picked} data={data} open={box?.id ?? null} story={story} now={now} jump={jump} />
       </div>
       {shown && <CodePanel data={data} part={shown} story={story} openCode={openCode} close={() => go({ ...place, code: null })} />}
     </div>

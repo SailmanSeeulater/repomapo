@@ -6,6 +6,7 @@ import { calls, isType, qualifiedName } from './callGraph'
 import { entryPoints, flowFrom, type EntryKind } from './flows'
 import { baseName, dirName, isTestPath } from './index'
 import { duration, matchRun, median, methodKeys, parseOtlp, runsOf, spanLine, spanSort, under, type Run } from './runtime'
+import { areaSides, sidesOf, type Side } from './sides'
 import type { Index, Sym } from '../types'
 
 export { duration }
@@ -85,6 +86,8 @@ export interface Folder {
   path: string
   parts: Part[]
   files: number
+  /** What people see, or what answers it; null when it is not clearly one, or the repo has only one. */
+  side: Side | null
   /** Function calls into other folders: folder path -> how many. */
   to: Map<string, number>
 }
@@ -95,6 +98,8 @@ export interface Model {
   things: Thing[]
   folders: Folder[]
   parts: Map<string, Part>
+  /** Whether there are two sides to tell apart. */
+  sided: boolean
   stats: { files: number; functions: number; ran: number; runs: number }
 }
 
@@ -224,7 +229,7 @@ export function buildModel(index: Index, all: Run[]): Model {
     const path = index.files[s.def.file].path
     if (!OWN.has(s.kind) || isTestPath(path)) continue
     const dir = areaOf(path)
-    const f = byPath.get(dir) ?? byPath.set(dir, { name: names.get(dir)!, path: dir, parts: [], files: 0, to: new Map() }).get(dir)!
+    const f = byPath.get(dir) ?? byPath.set(dir, { name: names.get(dir)!, path: dir, parts: [], files: 0, side: null, to: new Map() }).get(dir)!
     f.parts.push(part(s))
     for (const l of calls(index, s)) {
       const at = index.files[l.sym.def.file].path, to = areaOf(at)
@@ -233,12 +238,14 @@ export function buildModel(index: Index, all: Run[]): Model {
   }
   for (const f of byPath.values()) f.files = new Set(f.parts.map((p) => p.sym.def.file)).size
   const folders = [...byPath.values()].sort((a, b) => b.parts.length - a.parts.length)
+  areaSides(folders.map((f) => ({ files: f.parts.map((p) => p.sym.def.file) })), sidesOf(index)).forEach((s, i) => (folders[i].side = s))
   return {
     index,
     repo: index.meta.repo ? baseName(index.meta.repo) : 'this repo',
     things,
     folders,
     parts,
+    sided: folders.some((f) => f.side),
     stats: { files: new Set(folders.flatMap((f) => f.parts.map((p) => p.sym.def.file))).size, functions: folders.reduce((n, f) => n + f.parts.length, 0), ran: things.filter((t) => t.runs.length).length, runs: things.reduce((n, t) => n + t.runs.length, 0) },
   }
 }

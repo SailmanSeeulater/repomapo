@@ -15,6 +15,13 @@ names and routes, and shows a recorded run when there is one (see `runtime/READM
 - **Timeline.** The recording by the clock; replay a request in slow motion.
 - **Layers.** How the folders are stacked, from what comes in down to the database.
 
+When a repo has both a frontend and a backend, the map and Layers give each its own colour, and a
+key picks one out. The side is read from the code (`src/data/sides.ts`): what a file imports, whether
+it touches the page or takes requests, and who calls it. What is shared, or unclear, stays grey.
+
+"Colours" in the menu at the bottom right has ten colours for each side and eight backgrounds besides
+white and black. The choice is kept in the browser.
+
 The menu at the bottom right (or the keys 1 to 5) switches between them and stays with what is
 open. It also leads to the views for digging:
 
