@@ -486,3 +486,23 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .vm-list p { margin: 0; padding: 6px 10px 8px; color: var(--muted); font-size: 13px; }
 .vm-list p a { margin-left: 8px; color: var(--ink); text-decoration-color: var(--faint); }
 .vm-error { margin: 0; max-width: min(360px, calc(100vw - 24px)); padding: 9px 13px; border-radius: 12px; background: var(--surface); color: var(--thread); box-shadow: 0 0 0 1px var(--rule); }
+
+/* ---------- opening a repo ---------- */
+.open-repo { width: min(500px, calc(100vw - 28px)); max-width: none; margin: 16vh auto auto; padding: 0; border: 0; border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--rule), 0 24px 60px -24px rgb(0 0 0 / 0.55); font-size: 14px; }
+.open-repo::backdrop { background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.open-repo > div { padding: 22px 24px 20px; }
+.open-repo h2 { margin: 0 0 14px; font-size: 19px; font-weight: 600; letter-spacing: -0.015em; }
+.open-repo hr { margin: 16px 0 14px; border: 0; border-top: 1px solid var(--rule); }
+.open-repo p, .paste p { margin: 0; color: var(--muted); line-height: 1.45; }
+.paste { display: grid; gap: 10px; font-size: 14px; text-align: left; }
+.paste > div { display: flex; gap: 8px; }
+.paste input { flex: 1; min-width: 0; height: 42px; box-sizing: border-box; padding: 0 14px; border: 0; border-radius: 12px; background: var(--sunk); color: var(--ink); font: inherit; font-size: 16px; outline: none; }
+.paste input::placeholder { color: var(--muted); }
+.paste input:focus { box-shadow: 0 0 0 1.5px var(--ink); }
+.paste > div button { flex: none; height: 42px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ink); color: var(--bg); font: inherit; font-size: 15px; font-weight: 600; }
+.paste > div button:hover { opacity: 0.86; }
+.paste .wrong { color: var(--thread); }
+.open-repo p button, .paste p button { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.open-repo p button:hover, .paste p button:hover { text-decoration-color: currentColor; }
+@media (prefers-reduced-motion: no-preference) { .open-repo[open] { animation: open-repo 160ms ease-out; } }
+@keyframes open-repo { from { opacity: 0; transform: translateY(6px); } }

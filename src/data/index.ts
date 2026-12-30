@@ -3,6 +3,8 @@ import { parsePlace } from '../url'
 import { buildCallGraph } from './callGraph'
 
 export const LOCAL_INDEX = 'data/threads.json'
+/** A real repo to look around in: what the public site opens on. */
+export const DEMO_INDEX = 'data/mordi.json'
 export const SAMPLE_INDEX = 'data/sample.json'
 
 export function isRawIndex(v: unknown): v is RawIndex {
@@ -82,14 +84,17 @@ async function fetchIndex(url: string): Promise<Index> {
   return buildIndex(raw, url)
 }
 
-/** The index named in the link; with none named, the local index if there is one, else the sample. */
+/** The index named in the link; with none named, the local index if there is one, else the demo, else the sample. */
 export async function loadIndex(data: string | null): Promise<Index> {
   if (data) return fetchIndex(data)
-  try {
-    return await fetchIndex(LOCAL_INDEX)
-  } catch {
-    return fetchIndex(SAMPLE_INDEX)
+  for (const url of [LOCAL_INDEX, DEMO_INDEX]) {
+    try {
+      return await fetchIndex(url)
+    } catch {
+      /* not there: the next one */
+    }
   }
+  return fetchIndex(SAMPLE_INDEX)
 }
 
 /** An index the visitor picked from disk. It is read in the browser and goes nowhere else. */

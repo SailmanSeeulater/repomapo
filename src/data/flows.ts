@@ -50,7 +50,8 @@ function enclosingType(index: Index, s: Sym): Sym | null {
 export function trigger(index: Index, s: Sym): { kind: EntryKind; label: string } | null {
   const notes = annotationsOf(index, s)
   const spring = /@(Get|Post|Put|Delete|Patch|Request)Mapping\b(?:\s*\(([^)]*)\))?/.exec(notes)
-  const jaxrs = /@(GET|POST|PUT|DELETE|PATCH)\b/.exec(notes)
+  // with an address in it, it is Retrofit's: a request going out
+  const jaxrs = /@(GET|POST|PUT|DELETE|PATCH)\b(?!\s*\()/.exec(notes)
   if (spring || jaxrs) {
     const type = enclosingType(index, s)
     const onType = type ? annotationsOf(index, type) : ''

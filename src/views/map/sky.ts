@@ -1,4 +1,3 @@
-import type { Folder } from '../../data/model'
 import { N, type Box, type Pt, type Region } from './geometry'
 
 /**
@@ -9,8 +8,9 @@ import { N, type Box, type Pt, type Region } from './geometry'
  */
 export interface Body {
   path: string
-  /** How wide it is when nothing touches it. */
+  /** How wide it is when nothing touches it, and how wide it is getting. */
   r: number
+  goal: number
   /** 1 for the largest, by ground. */
   mass: number
   x: number
@@ -38,26 +38,34 @@ const DRAG = 0.55
 const FILL = 0.47
 
 const STEP = 1 / 60
+/** The small ones still need room for their name. */
+const ground = (size: number) => Math.max(size, 9) ** 0.8
 const SIN = Float64Array.from({ length: N }, (_, i) => Math.sin(-Math.PI / 2 + (i / N) * 2 * Math.PI))
 const COS = Float64Array.from({ length: N }, (_, i) => Math.cos(-Math.PI / 2 + (i / N) * 2 * Math.PI))
 
+/** What an area needs to be drawn: its folder and how many functions it has. */
+export interface Ground { path: string; size: number }
+
+/** The sky of a map that was just being made, for the finished one to go on from. */
+let made: { source: string; sky: Sky } | null = null
+export const hand = (source: string, sky: Sky) => void (made = { source, sky })
+export const handed = (source: string) => (made?.source === source ? made.sky : undefined)
+
 export class Sky {
   /** Largest first. */
-  readonly bodies: Body[]
+  bodies: Body[]
   readonly land: Box
   time = 0
 
   /** `was` keeps everything where it is, in proportion, when only the window changed. */
-  constructor(folders: Folder[], land: Box, was?: Sky) {
+  constructor(folders: Ground[], land: Box, was?: Sky) {
     this.land = land
-    const sorted = [...folders].sort((a, b) => b.parts.length - a.parts.length || (a.path < b.path ? -1 : 1))
-    // the small ones still need room for their name
-    const want = sorted.map((f) => Math.max(f.parts.length, 9) ** 0.8)
-    const all = want.reduce((a, b) => a + b, 0)
-    const most = Math.min(land.w, land.h) * 0.34
+    const sorted = [...folders].sort((a, b) => b.size - a.size || (a.path < b.path ? -1 : 1))
+    const want = sorted.map((f) => ground(f.size))
+    const radius = this.radii(want)
     const mid = { x: land.x + land.w / 2, y: land.y + land.h / 2 }
     this.bodies = sorted.map((f, i): Body => {
-      const r = Math.min(most, Math.sqrt((want[i] / all) * FILL * land.w * land.h / Math.PI))
+      const r = radius[i]
       // the largest in the middle, the next two to its sides, the rest around them
       const turn = i * 2.399963 + (i % 2 ? 0 : 0.35)
       const out = i === 0 ? 0 : i < 3 ? 0.56 : 0.62 + 0.3 * (i / sorted.length)
@@ -66,6 +74,7 @@ export class Sky {
       return {
         path: f.path,
         r,
+        goal: r,
         mass: want[i] / want[0],
         x: old ? land.x + ((old.x - was!.land.x) / was!.land.w) * land.w : mid.x + Math.cos(at) * out * (land.w / 2 - r),
         y: old ? land.y + ((old.y - was!.land.y) / was!.land.h) * land.h : mid.y + Math.sin(at) * out * (land.h / 2 - r),
@@ -80,6 +89,24 @@ export class Sky {
     this.time = was?.time ?? 0
     // let go of overlaps before anybody looks
     this.step(was ? 1 : 12)
+  }
+
+  private radii(want: number[]): number[] {
+    const { land } = this, all = want.reduce((a, b) => a + b, 0), most = Math.min(land.w, land.h) * 0.34
+    return want.map((w) => Math.min(most, Math.sqrt((w / all) * FILL * land.w * land.h / Math.PI)))
+  }
+
+  /** New sizes, which each body then grows or shrinks to (or takes at once). */
+  aim(sizes: Map<string, number>, now = false) {
+    const was = this.bodies[0]
+    this.bodies = [...this.bodies].sort((a, b) => sizes.get(b.path)! - sizes.get(a.path)! || (a.path < b.path ? -1 : 1))
+    const want = this.bodies.map((b) => ground(sizes.get(b.path)!)), radius = this.radii(want)
+    this.bodies.forEach((b, i) => {
+      b.goal = radius[i]
+      b.mass = want[i] / want[0]
+      if (now) b.r = b.goal
+    })
+    if (now) this.step(was === this.bodies[0] ? 4 : 12)
   }
 
   /** How hard the nth largest pulls right now. The largest is steady; the other two take turns. */
@@ -158,6 +185,7 @@ export class Sky {
     }
     bodies.forEach((b, i) => {
       const f = force[i]
+      b.r += (b.goal - b.r) * Math.min(1, dt * 2.5)
       const wall = (past: number) => (past > 0 ? past * 3 + (past * past * 6) / b.r : 0)
       f.x += wall(land.x + b.r - b.x) - wall(b.x + b.r - land.x - land.w)
       f.y += wall(land.y + b.r - b.y) - wall(b.y + b.r - land.y - land.h)

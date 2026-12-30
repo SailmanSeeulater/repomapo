@@ -13,6 +13,7 @@ export default defineConfig({
       '/jaeger': { target: 'http://localhost:16686', changeOrigin: true, rewrite: (path) => path.replace(/^\/jaeger/, '') },
     },
   },
+  worker: { format: 'es' },
   build: {
     // React gets a chunk of its own, so a deploy that only changes the app leaves it cached
     // (assets/ is served immutable; see deploy/nginx). The entry stays assets/index-<hash>.js,

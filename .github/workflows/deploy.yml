@@ -40,13 +40,14 @@ jobs:
       # tsc -b && vite build
       - run: npm run build
 
-      # Only the sample index is committed (.gitignore), so this is a guard against a build that
-      # somehow picked up a local index, which holds the full source of whatever repo was indexed.
-      - name: Check that only the sample index ships
+      # Only the sample index and the demo, made from a public repo, are committed (.gitignore), so this is a guard
+      # against a build that somehow picked up a local index, which holds the full source of
+      # whatever repo was indexed, or a recording, which holds its queries.
+      - name: Check that only the public indexes ship
         run: |
-          extra=$(find dist/data -type f ! -name sample.json | head -5)
+          extra=$(find dist/data -type f ! -name sample.json ! -name mordi.json | head -5)
           if [ -n "$extra" ]; then
-            echo "::error::dist/data holds more than sample.json: $extra"
+            echo "::error::dist/data holds more than sample.json and mordi.json: $extra"
             exit 1
           fi
 
@@ -96,16 +97,21 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
             "sudo find '$WEB_ROOT/assets' -type f -mtime +30 -delete"
 
-      # The page, the right build, the sample index, and the security policy.
+      # The page, the right build, the two indexes, and the security policy.
       - name: Smoke test
         run: |
           curl -fsS "$SITE_URL/" | grep -q "<title>repomapo</title>"
           asset=$(grep -o '/assets/index-[A-Za-z0-9_-]*\.js' dist/index.html | head -1)
           curl -fsSI "$SITE_URL$asset" | grep -qi "cache-control: public, max-age=31536000, immutable"
           curl -fsS "$SITE_URL/data/sample.json" | grep -q '"symbols"'
-          # A missing index must be a 404, not the app's HTML: the app falls back to the sample on it.
+          curl -fsS "$SITE_URL/data/mordi.json" -o /tmp/mordi.json && cmp /tmp/mordi.json dist/data/mordi.json
+          # A missing index must be a 404, not the app's HTML: the app falls back to the demo on it.
           [ "$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/data/threads.json")" = "404" ]
           curl -fsSI "$SITE_URL/" | grep -i "content-security-policy" | grep -q "default-src 'self'" || {
             echo "::error::The live site has no Content-Security-Policy. Install deploy/nginx/repomapo-headers.conf on the VPS (DEPLOY.md, step 3), then rerun this job."
+            exit 1
+          }
+          curl -fsSI "$SITE_URL/" | grep -i "content-security-policy" | grep -q "connect-src 'self' https://api.github.com" || {
+            echo "::error::The live site's Content-Security-Policy is an old one, so pasted GitHub links cannot be read. Install deploy/nginx/repomapo-headers.conf again (DEPLOY.md, step 3), then rerun this job."
             exit 1
           }

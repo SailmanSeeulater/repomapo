@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Model, Part, Thing } from '../../data/model'
-import type { Box, Size } from './geometry'
+import type { Part, Thing } from '../../data/model'
+import { landOf, type Box, type Size } from './geometry'
 import { go, usePlace } from './place'
 import { Search } from './Search'
 import { FunctionSheet, StepSheet } from './Sheet'
 import { cap, Stage, still } from './Stage'
 import { beginnings, makeTrip } from './trip'
+import type { ViewProps } from '../PlainViews'
 import { useStill } from '../still'
 import './style.css'
 
 const PACE = 1500
 
-export default function MapView({ model }: { model: Model }) {
-  const [ready, setReady] = useState(false)
+export default function MapView(props: ViewProps) {
+  const [ready, setReady] = useState(() => !!document.fonts?.check('500 14px "Hanken Grotesk Variable"'))
   // names are measured to keep them apart, so the font has to be there first
   useEffect(() => {
     let on = true
@@ -21,7 +22,7 @@ export default function MapView({ model }: { model: Model }) {
     ;(document.fonts?.load('500 14px "Hanken Grotesk Variable"') ?? Promise.resolve()).then(go, go)
     return () => void (on = false)
   }, [])
-  return ready ? <Board model={model} /> : <p className="wait">Drawing the map</p>
+  return ready ? <Board {...props} /> : <p className="wait">Drawing the map</p>
 }
 
 const useSize = (): Size => {
@@ -36,7 +37,7 @@ const useSize = (): Size => {
 
 const fnKey = (p: Part, all: Part[]) => (all.filter((o) => o.name === p.name).length > 1 ? `${p.name}:${p.line}` : p.name)
 
-function Board({ model }: { model: Model }) {
+function Board({ model, onRepo, onAsk }: ViewProps) {
   const place = usePlace()
   const size = useSize()
   const field = useRef<HTMLInputElement>(null)
@@ -149,8 +150,7 @@ function Board({ model }: { model: Model }) {
   const room = useMemo(() => free(taken), [free, taken])
   // beside the map, the code panel is too wide to lie over it: the steps are laid out again in what is left
   const calm = useMemo(() => free(beside ? taken || slim : slim), [free, beside, taken, slim])
-  const top = w >= 940 ? 124 : w >= 560 ? 158 : 178
-  const land = useMemo((): Box => ({ x: 20, y: top, w: w - 40, h: Math.max(420, h - top - (w >= 940 ? 20 : 54)) }), [w, h, top])
+  const land = useMemo(() => landOf(w, h), [w, h])
   const middle = beside && sheet ? (w - taken - 12) / 2 : w / 2
   const pill = Math.min(atRest || searching ? 520 : 460, (beside && sheet ? w - taken - 12 : w) - 28)
 
@@ -160,10 +160,10 @@ function Board({ model }: { model: Model }) {
   return (
     <main style={{ '--taken': `${taken}px`, '--middle': `${middle}px`, '--pill': `${pill}px` } as React.CSSProperties} className={beside ? 'beside' : 'below'}>
       <h1 className="sr">A map of {model.repo}</h1>
-      <Search model={model} field={field} open={searching} setOpen={setSearching} showing={showing} address={thing ? (thing.path ? thing.trigger : null) : null} onThing={openThing} onFn={openFn} onLeave={leave} />
+      <Search model={model} field={field} open={searching} setOpen={setSearching} showing={showing} address={thing ? (thing.path ? thing.trigger : null) : null} onThing={openThing} onFn={openFn} onLeave={leave} onRepo={onRepo} />
       {atRest && !searching && !moved && (
         <div className="invite">
-          <p>{lost ?? <>A map of the {model.repo} code, one area per folder. {!first.length ? 'Pick one to look inside.' : model.stats.runs ? 'Watch a real request cross it:' : 'Follow what it does across it:'}</>}</p>
+          <p>{lost ?? <>A map of the {model.repo} code{model.index.meta.left ? <>, {model.index.files.length.toLocaleString('en')} of its {(model.index.files.length + model.index.meta.left).toLocaleString('en')} files</> : ', one area per folder'}. {!first.length ? 'Pick one to look inside.' : model.stats.runs ? 'Watch a real request cross it:' : 'Follow what it does across it:'}</>}</p>
           <div>
             {first.map((t) => (
               <button key={t.id} type="button" onClick={() => openThing(t)}>
@@ -173,6 +173,9 @@ function Board({ model }: { model: Model }) {
                 {t.title}
               </button>
             ))}
+            <button type="button" className="ask" onClick={onAsk}>
+              Map your own repo
+            </button>
           </div>
         </div>
       )}

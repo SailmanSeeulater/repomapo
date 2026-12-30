@@ -5,6 +5,8 @@
  *   ?view=home|list|story|timeline|layers       a plain view (home, the floating map, when absent)
  *   ?view=space|map|functions|function|threads   the ones for digging
  *   ?data=<url>         the index to load (the local index, else the sample, when absent)
+ *   ?repo=<owner>/<name>   a public GitHub repo, read and mapped in the browser; may go on with
+ *                       /tree/<branch>/<folder>, as GitHub's own links do
  *   ?focus=<path>       map: pin this file and show its edges
  *   ?fn=<path>:<line>:<col>    function: the symbol defined there, with its callers and callees
  *                       space: the function picked out on the board
@@ -20,6 +22,7 @@ const VIEWS: View[] = ['home', 'list', 'story', 'timeline', 'layers', 'space', '
 export interface Link {
   view: View
   data: string | null
+  repo: string | null
   focus: string | null
   fn: string | null
   orbit: boolean
@@ -34,6 +37,7 @@ export function readLink(search: string): Link {
   return {
     view: VIEWS.find((v) => v === q.get('view')) ?? (q.get('fn') ? 'space' : 'home'), // a link to a function without a view is from when the board was the first page
     data: q.get('data'),
+    repo: q.get('repo'),
     focus: q.get('focus'),
     fn: q.get('fn'),
     orbit: q.get('orbit') === '1',
@@ -48,7 +52,8 @@ export function readLink(search: string): Link {
 export function writeLink(link: Partial<Link>): string {
   const q = new URLSearchParams()
   if (link.view && link.view !== 'home') q.set('view', link.view)
-  if (link.data) q.set('data', link.data)
+  if (link.repo) q.set('repo', link.repo)
+  else if (link.data) q.set('data', link.data)
   if (link.view === 'threads') {
     if (link.files?.length) q.set('files', link.files.join(','))
     if (link.sym) q.set('sym', link.sym)

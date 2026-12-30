@@ -20,13 +20,32 @@ The address appears in `deploy/nginx/repomapo.conf`, `.github/workflows/deploy.y
 
 ## What gets published
 
-Only `public/data/sample.json`, the index of the small project in `sample/`.
+Two indexes, and never a recording:
+
+- `public/data/mordi.json`, the map the site opens on: the backend of
+  [Mordi](https://github.com/SailmanSeeulater/mordi), a public repo.
+- `public/data/sample.json`, the index of the small project in `sample/`.
+
+To refresh Mordi's from what is on GitHub now:
+
+```bash
+node scripts/map-repo.mjs SailmanSeeulater/mordi/tree/main/backend public/data/mordi.json --name Mordi
+```
+
+It reads the repo from GitHub without signing in, so nothing private can end up
+in the file.
+
+A GitHub link pasted into the site is read by the visitor's own browser and
+never reaches this server. For that the security policy has to allow GitHub's
+two hosts and WebAssembly; `deploy/nginx/repomapo-headers.conf` does.
+
 An index you build locally lands in `public/data/threads.json`, which is
 ignored by git because it holds the full source of whatever repo you indexed.
-The deploy job fails if `dist/data` contains anything but the sample.
+The deploy job fails if `dist/data` contains anything else.
 
 Do not deploy a `dist/` built on your own machine without deleting
-`dist/data/threads.json` first: a local build copies it in.
+`dist/data/threads.json` and `dist/data/runtime.json` first: a local build
+copies them in.
 
 ## Once
 
@@ -52,6 +71,7 @@ Do not deploy a `dist/` built on your own machine without deleting
 ## Checking a deploy
 
 The job's smoke test covers the page title, the immutable cache header on the
-hashed entry script, the sample index, a real 404 for a missing index, and the
-Content-Security-Policy. To re-run a deploy without a commit, use "Run workflow"
+hashed entry script, both indexes, a real 404 for a missing index, and the
+Content-Security-Policy (that there is one, and that it lets GitHub links
+through). To re-run a deploy without a commit, use "Run workflow"
 on the Deploy action.

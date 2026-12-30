@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Model, Part, Thing } from '../../data/model'
+import { parseRepo, repoKey } from '../../repo/github'
 
 type Row =
   | { is: 'head'; text: string }
@@ -26,7 +27,7 @@ function score(words: string[], ...texts: string[]): number {
   return first === q ? 5 : first.startsWith(q) ? 4 : first.includes(q) ? 3 : words.every((w) => first.includes(w)) ? 2 : 1
 }
 
-export function Search({ model, field, open, setOpen, showing, address, onThing, onFn, onLeave }: { model: Model; field: RefObject<HTMLInputElement | null>; open: boolean; setOpen(v: boolean): void; showing: string | null; address: string | null; onThing(t: Thing): void; onFn(p: Part): void; onLeave(): void }) {
+export function Search({ model, field, open, setOpen, showing, address, onThing, onFn, onLeave, onRepo }: { model: Model; field: RefObject<HTMLInputElement | null>; open: boolean; setOpen(v: boolean): void; showing: string | null; address: string | null; onThing(t: Thing): void; onFn(p: Part): void; onLeave(): void; onRepo(key: string): void }) {
   const box = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
@@ -35,6 +36,8 @@ export function Search({ model, field, open, setOpen, showing, address, onThing,
   const [at, setAt] = useState(-1)
 
   const rows = useMemo((): Row[] => {
+    const link = /github\.com[/:]/i.test(query) ? parseRepo(query) : null
+    if (link) return [{ is: 'more', text: `Map ${repoKey(link)}`, open: () => onRepo(repoKey(link)) }]
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     const asked = model.things.filter((t) => t.kind === 'http')
     const timers = model.things.filter((t) => t.kind === 'job')
@@ -67,6 +70,7 @@ export function Search({ model, field, open, setOpen, showing, address, onThing,
       ...(quiet && !quietToo ? [{ is: 'more', text: `Show ${quiet} more that are not recorded yet`, open: () => setQuietToo(true) } as Row] : []),
       ...(!others.length ? [] : restToo ? [{ is: 'head', text: 'Listeners, startup and other' } as Row, ...others.map((thing): Row => ({ is: 'thing', thing }))] : [{ is: 'more', text: `Show ${others.length} listeners, startup and other`, open: () => setRestToo(true) } as Row]),
     ]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- how to open a repo does not change what is found
   }, [model, query, quietToo, restToo])
   const picks = useMemo(() => rows.flatMap((r, i) => (r.is === 'head' ? [] : [i])), [rows])
 
