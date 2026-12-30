@@ -44,6 +44,14 @@ describe('buildIndex', () => {
     expect(index.syms.some((s) => s.name === 'gone')).toBe(false)
   })
 
+  it('moves a definition the indexer put inside an annotation string to where the name is written', () => {
+    const lines = ['class Auth {', '  @PostMapping("/login")', '  public Token login(Request r) {', '    return service.login("login");', '  }', '}']
+    const at = (def: { line: number; col: number }) =>
+      buildIndex({ files: [{ path: 'Auth.java', lines }], symbols: [{ id: 'login', name: 'login', kind: 'method', def: { file: 0, len: 5, ...def }, refs: [] }] }, 'x').syms[0].def
+    expect(at({ line: 2, col: 17 })).toEqual({ file: 0, line: 3, col: 15, len: 5 })
+    expect(at({ line: 3, col: 15 })).toEqual({ file: 0, line: 3, col: 15, len: 5 })
+  })
+
   it('recognises an index', () => {
     expect(isRawIndex(rawSample())).toBe(true)
     expect(isRawIndex({ files: [{ path: 'a' }], symbols: [] })).toBe(false)

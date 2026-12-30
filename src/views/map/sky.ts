@@ -1,0 +1,233 @@
+import type { Folder } from '../../data/model'
+import { N, type Box, type Pt, type Region } from './geometry'
+
+/**
+ * The map at rest: folders afloat, each a soft round body whose ground is its number of functions.
+ * The three largest have gravity. The largest pulls hardest; the second and third come and go, so
+ * whatever drifts between them changes hands. Bodies that meet press flat against each other and
+ * never overlap.
+ */
+export interface Body {
+  path: string
+  /** How wide it is when nothing touches it. */
+  r: number
+  /** 1 for the largest, by ground. */
+  mass: number
+  x: number
+  y: number
+  vx: number
+  vy: number
+  /** Where it is being pulled, smoothed: it stretches that way a little. */
+  tx: number
+  ty: number
+  /** Grows while it is squeezed, so its ground stays about the same. */
+  puff: number
+  region: Region
+}
+
+/** How many of the largest have gravity. */
+const PULLERS = 3
+/** The nearest two borders come. */
+const GAP = 7
+/** Pixels per second squared, one body-width away from the largest. */
+const PULL = 26
+/** Everything slowly goes around, or it would all end up in a heap. */
+const SWIRL = 7.5
+const DRAG = 0.55
+/** The part of the space that is covered. */
+const FILL = 0.47
+
+const STEP = 1 / 60
+const SIN = Float64Array.from({ length: N }, (_, i) => Math.sin(-Math.PI / 2 + (i / N) * 2 * Math.PI))
+const COS = Float64Array.from({ length: N }, (_, i) => Math.cos(-Math.PI / 2 + (i / N) * 2 * Math.PI))
+
+export class Sky {
+  /** Largest first. */
+  readonly bodies: Body[]
+  readonly land: Box
+  time = 0
+
+  /** `was` keeps everything where it is, in proportion, when only the window changed. */
+  constructor(folders: Folder[], land: Box, was?: Sky) {
+    this.land = land
+    const sorted = [...folders].sort((a, b) => b.parts.length - a.parts.length || (a.path < b.path ? -1 : 1))
+    // the small ones still need room for their name
+    const want = sorted.map((f) => Math.max(f.parts.length, 9) ** 0.8)
+    const all = want.reduce((a, b) => a + b, 0)
+    const most = Math.min(land.w, land.h) * 0.34
+    const mid = { x: land.x + land.w / 2, y: land.y + land.h / 2 }
+    this.bodies = sorted.map((f, i): Body => {
+      const r = Math.min(most, Math.sqrt((want[i] / all) * FILL * land.w * land.h / Math.PI))
+      // the largest in the middle, the next two to its sides, the rest around them
+      const turn = i * 2.399963 + (i % 2 ? 0 : 0.35)
+      const out = i === 0 ? 0 : i < 3 ? 0.56 : 0.62 + 0.3 * (i / sorted.length)
+      const at = i === 1 ? Math.PI * 0.94 : i === 2 ? -0.16 : turn
+      const old = was?.bodies.find((b) => b.path === f.path)
+      return {
+        path: f.path,
+        r,
+        mass: want[i] / want[0],
+        x: old ? land.x + ((old.x - was!.land.x) / was!.land.w) * land.w : mid.x + Math.cos(at) * out * (land.w / 2 - r),
+        y: old ? land.y + ((old.y - was!.land.y) / was!.land.h) * land.h : mid.y + Math.sin(at) * out * (land.h / 2 - r),
+        vx: old?.vx ?? 0,
+        vy: old?.vy ?? 0,
+        tx: 0,
+        ty: 0,
+        puff: 1,
+        region: { path: f.path, ring: new Float64Array(N * 2), mid: { x: 0, y: 0 }, box: { x: 0, y: 0, w: 0, h: 0 } },
+      }
+    })
+    this.time = was?.time ?? 0
+    // let go of overlaps before anybody looks
+    this.step(was ? 1 : 12)
+  }
+
+  /** How hard the nth largest pulls right now. The largest is steady; the other two take turns. */
+  gravity(n: number): number {
+    if (n >= Math.min(PULLERS, this.bodies.length)) return 0
+    const { mass } = this.bodies[n]
+    return n === 0 ? 1 : mass * (1 + 0.65 * Math.sin((this.time * 2 * Math.PI) / (n === 1 ? 47 : 61) + n * 2.1))
+  }
+
+  /** The pull at a place, in pixels per second squared, on everybody but `self`. */
+  pull(at: Pt, self = -1): Pt {
+    const out = { x: 0, y: 0 }
+    const unit = this.bodies[0].r * 2
+    for (let n = 0; n < PULLERS; n++) {
+      const g = n === self ? 0 : this.gravity(n)
+      if (!g) continue
+      const dx = this.bodies[n].x - at.x, dy = this.bodies[n].y - at.y
+      const d = Math.hypot(dx, dy) || 1
+      // softened up close, where the two would be touching anyway
+      const a = (PULL * g * unit * unit) / (d * d + (unit * unit) / 6)
+      out.x += (dx / d) * a
+      out.y += (dy / d) * a
+    }
+    return out
+  }
+
+  /** Moves everything on by this many seconds. */
+  step(seconds: number) {
+    for (let left = seconds; left > 1e-6; left -= STEP) this.tick(Math.min(STEP, left))
+    this.shape()
+  }
+
+  private tick(dt: number) {
+    const { bodies, land } = this
+    this.time += dt
+    const mx = land.x + land.w / 2, my = land.y + land.h / 2
+    const force = bodies.map((b, i) => {
+      const p = this.pull(b, i)
+      const ease = Math.min(1, dt * 0.8)
+      b.tx += (p.x - b.tx) * ease
+      b.ty += (p.y - b.ty) * ease
+      // around the middle, faster further out; the shape of the land rather than a circle
+      const ux = (b.x - mx) / (land.w / 2), uy = (b.y - my) / (land.h / 2)
+      const far = Math.min(1, Math.hypot(ux, uy) * 1.6)
+      p.x += -uy * SWIRL * far * 1.6
+      p.y += ux * SWIRL * far
+      // a little weather of its own, never quite repeating
+      const s = 0.6 + i * 1.7
+      p.x += 2.6 * Math.sin(this.time * 0.31 + s * 3) + 1.6 * Math.sin(this.time * 0.173 + s * 5)
+      p.y += 2.6 * Math.sin(this.time * 0.27 + s * 4) + 1.6 * Math.sin(this.time * 0.149 + s * 2)
+      // the largest belongs in the middle; the others may tug it about
+      if (i === 0) {
+        p.x -= (b.x - mx) * 0.16
+        p.y -= (b.y - my) * 0.16
+      }
+      return p
+    })
+    for (let i = 0; i < bodies.length; i++) {
+      const a = bodies[i]
+      for (let j = i + 1; j < bodies.length; j++) {
+        const b = bodies[j]
+        const dx = b.x - a.x || 0.01, dy = b.y - a.y || 0.01
+        const d = Math.hypot(dx, dy)
+        // they feel each other a little before they touch
+        const close = a.r + b.r + GAP * 3 - d
+        if (close <= 0) continue
+        const nx = dx / d, ny = dy / d
+        const speed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny
+        const push = close * 1.5 + (close * close) / (a.r + b.r) * 9 - speed * 0.9
+        const share = a.mass + b.mass
+        force[i].x -= (nx * push * b.mass) / share
+        force[i].y -= (ny * push * b.mass) / share
+        force[j].x += (nx * push * a.mass) / share
+        force[j].y += (ny * push * a.mass) / share
+      }
+    }
+    bodies.forEach((b, i) => {
+      const f = force[i]
+      const wall = (past: number) => (past > 0 ? past * 3 + (past * past * 6) / b.r : 0)
+      f.x += wall(land.x + b.r - b.x) - wall(b.x + b.r - land.x - land.w)
+      f.y += wall(land.y + b.r - b.y) - wall(b.y + b.r - land.y - land.h)
+      b.vx = (b.vx + f.x * dt) * (1 - DRAG * dt)
+      b.vy = (b.vy + f.y * dt) * (1 - DRAG * dt)
+      b.x += b.vx * dt
+      b.y += b.vy * dt
+    })
+  }
+
+  /** Draws each body's outline: round, stretched towards what pulls it, flat where something is in the way. */
+  private shape() {
+    const { bodies, land, time } = this
+    bodies.forEach((b, i) => {
+      const pulled = Math.hypot(b.tx, b.ty)
+      const stretch = Math.min(0.055, pulled / 900)
+      const cx = pulled ? b.tx / pulled : 1, cy = pulled ? b.ty / pulled : 0
+      // everything its border may not cross: how far away that is, and in which direction
+      const lines: { far: number; nx: number; ny: number }[] = [
+        { far: b.x - land.x, nx: -1, ny: 0 },
+        { far: land.x + land.w - b.x, nx: 1, ny: 0 },
+        { far: b.y - land.y, nx: 0, ny: -1 },
+        { far: land.y + land.h - b.y, nx: 0, ny: 1 },
+      ]
+      for (const o of bodies) {
+        if (o === b) continue
+        const dx = o.x - b.x, dy = o.y - b.y, d = Math.hypot(dx, dy) || 1
+        if (d < (b.r + o.r) * 1.5) lines.push({ far: (d * d + b.r * b.r - o.r * o.r) / (2 * d) - GAP / 2, nx: dx / d, ny: dy / d })
+      }
+      const { ring, box, mid } = b.region
+      const size = b.r * b.puff
+      let ground = 0, sx = 0, sy = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (let k = 0; k < N; k++) {
+        const c = COS[k], s = SIN[k]
+        const along = c * cx + s * cy
+        const angle = (k / N) * 2 * Math.PI
+        const free = size * (1 + stretch * (2 * along * along - 1) + 0.012 * Math.sin(3 * angle + time * 0.35 + i) + 0.01 * Math.sin(2 * angle - time * 0.23 + i * 2))
+        // a rounded "whichever is nearest", always inside every line
+        let sum = 1
+        for (const l of lines) {
+          const facing = c * l.nx + s * l.ny
+          if (facing <= 0.05) continue
+          const q = (free * facing) / Math.max(l.far, 1)
+          if (q > 0.35) sum += q ** 9
+        }
+        const r = free / sum ** (1 / 9)
+        const x = b.x + c * r, y = b.y + s * r
+        ring[k * 2] = x
+        ring[k * 2 + 1] = y
+        ground += r * r
+        sx += x
+        sy += y
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+      mid.x = sx / N
+      mid.y = sy / N
+      box.x = x0
+      box.y = y0
+      box.w = x1 - x0
+      box.h = y1 - y0
+      const lost = (b.r * b.r * N) / ground
+      b.puff = Math.min(1.3, Math.max(1, b.puff * (1 + (Math.sqrt(lost) - 1) * 0.05)))
+    })
+  }
+
+  /** The outlines as they are now. They keep changing in place while the sky moves. */
+  regions(): Map<string, Region> {
+    return new Map(this.bodies.map((b) => [b.path, b.region]))
+  }
+}

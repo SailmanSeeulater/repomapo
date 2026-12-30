@@ -1,0 +1,4 @@
+export const Play = () => <svg className="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 2.6v10.8c0 .5.5.8.9.5l8.4-5.4a.6.6 0 0 0 0-1L4.9 2.1A.6.6 0 0 0 4 2.6Z" /></svg>
+export const Pause = () => <svg className="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 2.5h2.7v11H4zM9.3 2.5H12v11H9.3z" /></svg>
+export const Arrow = ({ left = false }) => <svg className="ic" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={left ? 'M9.8 3.5 5.3 8l4.5 4.5' : 'M6.2 3.5 10.7 8l-4.5 4.5'} /></svg>
+export const Down = () => <svg className="turn" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>

@@ -2,7 +2,23 @@
 
 A map of a codebase, from the whole repo down to single lines.
 
-- **Space.** The whole repo on one board you drag and zoom. A folder is a region,
+Five plain views come first. Each says what the code does in sentences made from its function
+names and routes, and shows a recorded run when there is one (see `runtime/README.md`):
+
+- **Map.** The first page. Each folder floats in space, as large as it has functions. The largest
+  has the most gravity; the second and third compete with it, so smaller folders drift between
+  them. Search for something the code does and its path is drawn from folder to folder, step by
+  step. Zoom in or click a folder to see its functions. It holds still when the system asks for
+  less motion, or with "Hold the map still" in the menu.
+- **List.** Everything the code does, line by line; pick a line to see its steps.
+- **Story.** One request as an article, read from top to bottom.
+- **Timeline.** The recording by the clock; replay a request in slow motion.
+- **Layers.** How the folders are stacked, from what comes in down to the database.
+
+The menu at the bottom right (or the keys 1 to 5) switches between them and stays with what is
+open. It also leads to the views for digging:
+
+- **Dots** (`view=space`). The whole repo on one board you drag and zoom. A folder is a region,
   a file is a sun, and the file's functions orbit it, the most called on the
   inside and drawn larger. Pick a function and its calls light up: teal for what
   calls it, red for what it calls. Double-click it (or press "See its orbit") to
@@ -14,7 +30,7 @@ A map of a codebase, from the whole repo down to single lines.
   and functions nothing in the repo calls); pick one and everything it sets off
   lights up in the order the code calls it, to walk step by step with the arrow
   keys. A call to an interface's method goes on into the methods that implement
-  it, when the index records them. This is the view the site opens on.
+  it, when the index records them.
 - **Repo map.** Every file, grouped by folder. Hover a file to see which files it
   uses and which use it. Click it to open it in the thread view.
 - **Functions.** Every function as a card: what calls it on the left, what it
@@ -27,8 +43,8 @@ A map of a codebase, from the whole repo down to single lines.
   definition; usages in files that are not open show as stubs you can click.
 
 Search (Ctrl K, or ⌘K on a Mac) jumps to any function, type, file or view from
-anywhere. The switch at the top right chooses light or dark; until it is used the
-site follows the system.
+anywhere. The menu, or the switch at the top right, chooses light or dark; until it is used
+the site follows the system.
 
 All views read one index file and share one URL scheme, so any state is a link.
 It runs entirely in the browser: no server, and an index you open from disk is
@@ -67,7 +83,8 @@ pass `--locals`; Android modules are not supported by the indexer.
 
 | Parameter | View | Meaning |
 | --- | --- | --- |
-| `view=map`, `functions`, `function`, `threads` | all | which view; the board (`space`) when absent |
+| `view=list`, `story`, `timeline`, `layers` | all | a plain view; the floating map when absent. What is open in it follows the `#` |
+| `view=space`, `map`, `functions`, `function`, `threads` | all | a view for digging. With `fn` and no `view`, the board (`space`) |
 | `data=<url>` | all | the index to load, same origin only |
 | `focus=<path>` | map | pin a file and show its edges |
 | `fn=<path>:<line>:<col>` | function, space | the symbol defined there; the path may be given by its ending. On the board it is the function picked |
@@ -88,6 +105,11 @@ src/data/                 loading the index, lookup tables, and the call graph
                           main, and the steps each one sets off)
 src/fn/                   functions gallery, function page, call path, and the
                           sentences the index alone can state about a symbol
+src/data/model.ts         what the plain views share: the things the code does, as sentences,
+                          with their steps and recorded runs
+src/views/                the plain views, one folder each, loaded when opened; links.ts keeps
+                          the same thing open from one to the next
+src/views/map/sky.ts      the gravity that floats the map's folders
 src/space/                the board: layout.ts places folders, files and functions
                           (and one function's orbits), Space.tsx draws them on a canvas
 src/Palette.tsx           search: jump to a function, type, file or view

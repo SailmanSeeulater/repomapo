@@ -1,0 +1,169 @@
+html:has(.v-map), html:has(.v-map) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .v-map main { --land: color-mix(in srgb, var(--stage) 95%, var(--ink)); --land-hover: color-mix(in srgb, var(--stage) 88%, var(--ink)); } }
+:root[data-theme="dark"] .v-map main { --land: color-mix(in srgb, var(--stage) 95%, var(--ink)); --land-hover: color-mix(in srgb, var(--stage) 88%, var(--ink)); }
+@keyframes map-come { from { opacity: 0; } }
+@keyframes map-from-right { from { opacity: 0; transform: translateX(16px); } }
+@keyframes map-from-below { from { opacity: 0; transform: translateY(16px); } }
+@keyframes map-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+
+/* Everything here is inside .v-map, so the views cannot restyle each other. */
+.v-map {
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wait { position: fixed; inset: 0; margin: auto; height: 1.5em; text-align: center; color: var(--muted); font-size: 15px; }
+  main { --land: color-mix(in srgb, var(--stage) 60%, var(--panel)); --land-hover: var(--rule); position: fixed; inset: 0; overflow: hidden; background: var(--bg); }
+  main button { font: inherit; color: inherit; }
+  main code { font-family: var(--font-mono); font-size: 12px; }
+
+  /* ---------- the map ---------- */
+  .stage3 { position: absolute; inset: 0; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+  .stage3:active { cursor: grabbing; }
+  .stage3 > svg { position: absolute; inset: 0; display: block; }
+  .region { fill: var(--land); transition: fill 160ms; }
+  .region.open { cursor: pointer; }
+  .region.open:hover { fill: var(--land-hover); }
+  .stage3 > button { position: absolute; left: 0; top: 0; margin: 0; padding: 0; border: 0; background: none; }
+
+  .name { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 8px !important; border-radius: 8px; text-align: center; line-height: 1.25; font-size: 13px; pointer-events: none; }
+  .name b { font-size: var(--size); font-weight: 600; letter-spacing: -0.015em; transition: font-size 200ms; }
+  .name span { color: var(--muted); white-space: nowrap; }
+  .name:disabled { opacity: 1; background: var(--land); }
+  .name:disabled b { color: var(--muted); font-weight: 500; }
+  .name.up { flex-direction: row; gap: 8px; align-items: baseline; white-space: nowrap; max-width: none !important; }
+  .name.up b { font-size: 15px; }
+  .name.up .note { display: none; }
+  .name em { display: none; font-style: normal; }
+  .name.up.short em { display: inline; }
+
+  .dot { display: flex; align-items: center; height: 0; white-space: nowrap; animation: map-come 200ms both; }
+  .dot i { flex: none; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--ink); transition: background-color 150ms; }
+  .dot span { max-width: 210px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 500; padding: 3px 7px; border-radius: 6px; }
+  .dot::before { content: ""; position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; }
+  .dot.bare { visibility: hidden; }
+  .dot:hover, .dot:focus-visible { z-index: 3; }
+  .dot:hover span, .dot:focus-visible span { opacity: 1; background: var(--ink); color: var(--bg); max-width: none; }
+  .dot:focus-visible { outline: none; }
+  .dot:focus-visible span { outline: 2px solid var(--thread); outline-offset: 2px; }
+  .dot.here i { width: 14px; height: 14px; margin-left: -7px; background: var(--thread); }
+  .dot.here span { font-weight: 700; }
+
+  /* ---------- the road and its pins ---------- */
+  .roads path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; pointer-events: none; }
+  .roads .ahead { stroke: color-mix(in srgb, var(--faint) 38%, var(--land)); stroke-width: 2; }
+  .roads .done { stroke: var(--faint); stroke-width: 2; }
+  .roads .now { stroke: var(--thread); stroke-width: 3; }
+  .roads.maybe path { stroke-dasharray: 0.1 7; stroke-width: 3; }
+  .roads { animation: map-come 250ms 100ms both; }
+
+  .pin { display: flex; align-items: center; height: 0; text-align: left; animation: map-come 200ms 120ms both; }
+  .pin i { position: relative; z-index: 1; flex: none; box-sizing: border-box; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--surface); color: var(--muted); box-shadow: 0 0 0 1.5px var(--rule); transition: background-color 180ms, color 180ms, box-shadow 180ms, scale 180ms; }
+  .pin span { width: max-content; max-width: var(--label); margin-left: -10px; padding: 2px 5px 2px 20px; border-radius: 6px; background: var(--land); font-size: 13.5px; line-height: 1.25; color: var(--muted); transition: color 180ms, background-color 150ms; }
+  .pin b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 500; }
+  .pin small { display: block; font-size: 12px; color: var(--muted); }
+  .pin.flip { flex-direction: row-reverse; text-align: right; }
+  .pin.flip i { margin: 0 -14px 0 0; }
+  .pin.flip span { margin: 0 -10px 0 0; padding: 2px 15px 2px 5px; }
+  .pin.tight b:not(:only-child) { -webkit-line-clamp: 1; }
+  .pin code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .pin.past i { background: var(--ink); color: var(--bg); box-shadow: none; }
+  .pin.past span { color: var(--ink); }
+  .pin.maybe.past i { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+  .pin.here { z-index: 2; }
+  .pin.here i { background: var(--thread); color: var(--on-thread); box-shadow: none; scale: 1.18; }
+  .pin.here span { color: var(--ink); }
+  .pin.here b { font-weight: 650; }
+  .pin.bare span { opacity: 0; pointer-events: none; }
+  .pin:hover { z-index: 3; }
+  .pin:hover span, .pin:focus-visible span { opacity: 1; color: var(--ink); background: var(--sunk); }
+  .pin:hover i { box-shadow: 0 0 0 2px var(--ink); }
+  .pin:focus-visible { outline: none; }
+  .pin:focus-visible i { outline: 2px solid var(--thread); outline-offset: 3px; }
+
+  .fit { position: absolute; left: 14px !important; top: auto !important; bottom: 14px; height: 34px; padding: 0 14px !important; border-radius: 17px; background: var(--panel) !important; box-shadow: 0 0 0 1px var(--rule); font-size: 13px !important; animation: map-come 200ms both; }
+  .fit:hover { background: var(--sunk) !important; }
+
+  /* ---------- search ---------- */
+  .search { position: absolute; z-index: 20; top: 16px; left: var(--middle); width: var(--pill); translate: -50% 0; transition: left 250ms, width 250ms; }
+  .pill { display: flex; align-items: center; height: 46px; border-radius: 23px; background: var(--surface); box-shadow: 0 0 0 1px var(--rule), 0 6px 22px -12px rgb(0 0 0 / 0.4); padding: 0 6px 0 16px; transition: box-shadow 150ms; }
+  .pill:hover { box-shadow: 0 0 0 1px var(--faint), 0 6px 22px -12px rgb(0 0 0 / 0.4); }
+  .pill:focus-within { box-shadow: 0 0 0 1.5px var(--ink); }
+  .pill svg { flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; }
+  .pill input { flex: 1; min-width: 90px; height: 100%; border: 0; padding: 0 10px; background: none; color: var(--ink); font: inherit; font-size: 15px; outline: none; text-overflow: ellipsis; }
+  .pill input.showing::placeholder { color: var(--ink); font-weight: 600; }
+  .pill code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); padding-right: 6px; }
+  .pill .x { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; transition: background-color 150ms; }
+  .pill .x:hover { background: var(--sunk); }
+  .pill .x:hover svg { stroke: var(--ink); }
+  .found { margin-top: 8px; max-height: min(560px, calc(100vh - 150px)); overflow-y: auto; border-radius: 18px; padding: 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--rule), 0 24px 60px -24px rgb(0 0 0 / 0.55); scrollbar-width: thin; animation: map-come 150ms both; }
+  .found .head { padding: 12px 12px 4px; font-size: 13px; color: var(--muted); }
+  .found p { margin: 0; padding: 18px 12px; color: var(--muted); }
+  .row { width: 100%; min-height: 36px; border: 0; border-radius: 11px; background: none; padding: 6px 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; text-align: left; }
+  .row b { font-size: 15px; font-weight: 500; flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row span, .row code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+  .row code { font-size: 12px; }
+  .row:hover, .row[aria-selected="true"] { background: var(--sunk); }
+  .row.more { margin-top: 6px; color: var(--muted); font-size: 14px; }
+  .row.more:hover { color: var(--ink); }
+
+  .invite { position: absolute; z-index: 10; top: 74px; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100vw - 28px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; animation: map-come 250ms both; }
+  .invite p { margin: 0; font-size: 15px; text-align: center; }
+  .invite div { display: flex; gap: 6px; }
+  .invite button { height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--sunk); color: var(--ink); font-size: 14px; font-weight: 550; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; transition: background-color 150ms, opacity 150ms; }
+  .invite button:hover { background: var(--rule); }
+  .invite button:first-child { background: var(--ink); color: var(--bg); }
+  .invite button:first-child:hover { opacity: 0.85; }
+  .invite svg { fill: currentColor; }
+
+  @media (max-width: 480px) { .pill code { display: none; } .invite button { padding: 0 11px; } }
+
+  /* ---------- the sheet ---------- */
+  .sheet { position: absolute; z-index: 15; display: flex; flex-direction: column; background: var(--surface); border-radius: 18px; box-shadow: 0 0 0 1px var(--rule), 0 18px 50px -26px rgb(0 0 0 / 0.55); overflow: hidden; }
+  .beside .sheet { top: 16px; right: 16px; width: calc(var(--taken) - 4px); max-height: calc(100% - 16px - 58px); transition: width 250ms; animation: map-from-right 250ms both; }
+  .below .sheet { left: 12px; right: 12px; bottom: 58px; height: var(--taken); transition: height 250ms; animation: map-from-below 250ms both; }
+  .sheet header { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 10px 0 20px; }
+  .sheet header .acts { margin: 0 12px 0 auto; }
+  .sheet header p { margin: 0; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .keys { display: flex; gap: 2px; }
+  .keys button { width: 38px; height: 38px; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; transition: background-color 150ms; }
+  .keys button:hover:not(:disabled) { background: var(--sunk); }
+  .keys button:disabled { opacity: 0.3; }
+  .keys svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .keys .play { background: var(--sunk); }
+  .keys .play:hover:not(:disabled) { background: var(--rule); }
+  .keys .play svg { fill: currentColor; }
+  .sheet .body { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0 20px 14px; scrollbar-width: thin; }
+  .below .sheet .body { flex: 1; }
+  .sheet h2 { margin: 2px 0 1px; font-size: 21px; line-height: 1.2; font-weight: 600; letter-spacing: -0.018em; text-wrap: balance; }
+  .real { color: var(--muted); overflow-wrap: anywhere; }
+  .facts { margin: 10px 0 0; font-size: 14.5px; line-height: 1.5; }
+  .inline { border: 0; padding: 0; background: none; text-align: left; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; text-decoration-thickness: 1px; border-radius: 3px; }
+  .inline:hover { text-decoration-color: currentColor; }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .act { height: 34px; padding: 0 14px; border: 0; border-radius: 17px; background: var(--sunk); font-size: 14px !important; font-weight: 550 !important; transition: background-color 150ms; }
+  .act:hover { background: var(--rule); }
+  .sheet details { margin-top: 12px; font-size: 14px; }
+  .below .sheet:not(.raised) .folds { display: flex; flex-wrap: wrap; gap: 0 22px; }
+  .below .folds details[open] { flex-basis: 100%; }
+  .sheet summary { cursor: pointer; color: var(--muted); border-radius: 4px; width: fit-content; }
+  .sheet summary:hover { color: var(--ink); }
+  .sheet ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 16px; display: grid; gap: 6px; }
+  .sheet li code { overflow-wrap: anywhere; color: var(--ink); }
+  .sheet li span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .sheet footer { flex: none; border-top: 1px solid var(--rule); padding: 10px 20px 12px; font-size: 13.5px; color: var(--muted); }
+  .sheet footer p { margin: 0; }
+  .sheet details p { margin: 6px 0 0; color: var(--muted); }
+  .sheet footer label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .sheet select { min-width: 0; flex: 0 1 auto; height: 28px; margin: 0 -6px; padding: 0 4px; border: 0; border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; text-overflow: ellipsis; }
+  .sheet select:hover:not(:disabled) { background: var(--sunk); }
+  .sheet select:disabled { opacity: 1; appearance: none; }
+  .code3 { margin: 12px 0 0; }
+  .code3 p { margin: 0 0 6px; color: var(--muted); }
+  .code3 .scroll { max-height: 46vh; overflow: auto; margin: 0 -20px; padding: 8px 0; background: var(--panel); scrollbar-width: thin; }
+  .code3 .cb { overflow: visible; width: max-content; min-width: 100%; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .roads:not(.maybe) .draw { animation: map-draw 300ms ease-out; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    main *, main *::before { animation: none !important; transition: none !important; }
+  }
+}

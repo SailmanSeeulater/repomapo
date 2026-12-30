@@ -1,8 +1,9 @@
 /**
- * The one URL scheme both views share. Everything is a query parameter, so a link works on any
- * static host:
+ * The one URL scheme all views share. Everything is a query parameter, so a link works on any
+ * static host. (The plain views keep their place within themselves after the #; see src/views.)
  *
- *   ?view=space|map|functions|function|threads   which view (space when absent)
+ *   ?view=home|list|story|timeline|layers       a plain view (home, the floating map, when absent)
+ *   ?view=space|map|functions|function|threads   the ones for digging
  *   ?data=<url>         the index to load (the local index, else the sample, when absent)
  *   ?focus=<path>       map: pin this file and show its edges
  *   ?fn=<path>:<line>:<col>    function: the symbol defined there, with its callers and callees
@@ -13,8 +14,8 @@
  *   ?sym=<path>:<line>:<col>   threads: lock the symbol defined there
  *   ?at=<path>:<line>   threads: scroll to this line once
  */
-export type View = 'space' | 'map' | 'functions' | 'function' | 'threads'
-const VIEWS: View[] = ['space', 'map', 'functions', 'function', 'threads']
+export type View = 'home' | 'list' | 'story' | 'timeline' | 'layers' | 'space' | 'map' | 'functions' | 'function' | 'threads'
+const VIEWS: View[] = ['home', 'list', 'story', 'timeline', 'layers', 'space', 'map', 'functions', 'function', 'threads']
 
 export interface Link {
   view: View
@@ -31,7 +32,7 @@ export interface Link {
 export function readLink(search: string): Link {
   const q = new URLSearchParams(search)
   return {
-    view: VIEWS.find((v) => v === q.get('view')) ?? 'space',
+    view: VIEWS.find((v) => v === q.get('view')) ?? (q.get('fn') ? 'space' : 'home'), // a link to a function without a view is from when the board was the first page
     data: q.get('data'),
     focus: q.get('focus'),
     fn: q.get('fn'),
@@ -43,10 +44,10 @@ export function readLink(search: string): Link {
   }
 }
 
-/** The query string for a link, "" for the bare board. Paths stay readable: / , : are not escaped. */
+/** The query string for a link, "" for the first page. Paths stay readable: / , : are not escaped. */
 export function writeLink(link: Partial<Link>): string {
   const q = new URLSearchParams()
-  if (link.view && link.view !== 'space') q.set('view', link.view)
+  if (link.view && link.view !== 'home') q.set('view', link.view)
   if (link.data) q.set('data', link.data)
   if (link.view === 'threads') {
     if (link.files?.length) q.set('files', link.files.join(','))
@@ -56,7 +57,7 @@ export function writeLink(link: Partial<Link>): string {
     if (link.fn) q.set('fn', link.fn)
   } else if (link.view === 'map') {
     if (link.focus) q.set('focus', link.focus)
-  } else if ((link.view ?? 'space') === 'space' && link.fn) {
+  } else if (link.view === 'space' && link.fn) {
     q.set('fn', link.fn)
     if (link.orbit) q.set('orbit', '1')
     else if (link.flow) q.set('flow', '1')

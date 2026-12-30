@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { qualifiedName } from '../data/callGraph'
 import { ENTRY_KINDS, entryPoints, flowFrom, type Entry } from '../data/flows'
+import { duration, matchRun, median, methodKeys, spanLine, spanSort, under, type Matched, type Run, type Span } from '../data/runtime'
 import { describeSymbol } from '../fn/describe'
 import { Go, toFunction, toThreads } from '../nav'
 import { useTheme } from '../theme'
 import type { Index, Sym } from '../types'
 import { buildModel, orbit as orbitLayout, systems, type Body, type Orbit, type Pt, type SNode, type Systems } from './layout'
+import { useRuns } from './useRuns'
 
 type Role = 'all' | 'entry' | 'hub' | 'leaf'
 const ROLES: [Role, string, string][] = [
@@ -20,6 +22,10 @@ const DUR = 520
 const LIST = 7
 /** How many starting points of a kind are listed before "Show all". */
 const FEW = 6
+/** How long the dot takes to run along one call, in a replay and in a live pulse (ms). */
+const HOP = 420
+/** How long a playing run or flow stays on each step (ms). */
+const BEAT = 900
 
 /** A folder's colour: hues a golden angle apart, so neighbours in the list never look alike. */
 export const dirColor = (dir: number, dark: boolean) => `hsl(${Math.round((205 + dir * 137.508) % 360)} ${dark ? 62 : 58}% ${dark ? 68 : 42}%)`
@@ -50,15 +56,31 @@ interface Scene {
   dirsOn: Set<number>
   wires: boolean
   dark: boolean
-  /** The flow being followed: its functions in step order, the step each one is, and the calls between them. */
+  /** The flow or run being followed: its functions in step order, the step each one is, and the calls between them. */
   flow: Route | null
   step: number
+}
+
+/** A run that just happened, played once along its calls while the board is live. */
+interface Pulse {
+  links: [number, number][]
+  nodes: number[]
+  t0: number
 }
 
 interface Route {
   ids: number[]
   no: Map<number, number>
   links: { a: number; b: number; impl: boolean }[]
+  /**
+   * A run only: what its flow, read from the code, could reach and the recording does not show.
+   * Not the same as "did not run": the agent leaves some functions out.
+   */
+  ghost?: { ids: Set<number>; links: { a: number; b: number }[] }
+  /** A run only: what ran under its starting point that the flow does not show. */
+  surprise?: Set<number>
+  /** A run only: what ran under its starting point. */
+  inside?: Set<number>
 }
 
 interface Props {
@@ -108,13 +130,102 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   const [allOf, setAllOf] = useState<Set<string>>(() => new Set())
   const flowing = flow && mode === 'systems' && !!centre
   const flowed = useMemo(() => (flowing && centre ? flowFrom(index, centre.sym) : null), [flowing, centre, index])
-  const route = useMemo<Route | null>(() => {
+  const flowRoute = useMemo<Route | null>(() => {
     if (!flowed) return null
     const ids = flowed.steps.map((st) => model.byId.get(st.sym.id)!.i)
     return { ids, no: new Map(ids.map((id, n) => [id, n])), links: flowed.steps.slice(1).map((st, n) => ({ a: ids[st.parent], b: ids[n + 1], impl: st.impl })) }
   }, [flowed, model])
+  // real runs: recorded, or live from a local Jaeger, each found in the index
+  const keys = useMemo(() => methodKeys(index), [index])
+  const node = useCallback((id: string) => model.byId.get(id)?.i, [model])
+  const routeFrom = useCallback(
+    (m: Matched): Route | null => {
+      const ids = m.order.map(node).filter((i): i is number => i != null)
+      if (!ids.length) return null
+      const links = m.links.flatMap((l) => (node(l.a) != null && node(l.b) != null ? [{ a: node(l.a)!, b: node(l.b)!, impl: false }] : []))
+      return { ids, no: new Map(ids.map((id, n) => [id, n])), links }
+    },
+    [node],
+  )
+  const onArrive = useCallback(
+    (run: Run) => {
+      const r = routeFrom(matchRun(run, keys))
+      if (!r) return
+      const s = live.current
+      s.pulses.push({ links: r.links.map((l) => [l.a, l.b]), nodes: r.ids, t0: performance.now() })
+      if (s.pulses.length > 12) s.pulses.shift()
+      invalidate()
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [routeFrom, keys],
+  )
+  const runs = useRuns(onArrive)
+  const entryById = useMemo(() => new Map(entries.map((e) => [e.sym.id, e])), [entries])
+  /**
+   * Each run with its functions found, and the starting point it went through: the first of its
+   * functions that Start here lists. Runs with nothing on the board (another program's) are left out.
+   */
+  const seen = useMemo(
+    () =>
+      runs.runs.flatMap((run) => {
+        const m = matchRun(run, keys)
+        if (!m.order.some((id) => model.byId.has(id))) return []
+        const at = m.sym.findIndex((id) => id != null && entryById.has(id))
+        return [{ run, m, at, entry: at >= 0 ? entryById.get(m.sym[at]!)! : null }]
+      }),
+    [runs.runs, keys, model, entryById],
+  )
+  const ranFrom = useMemo(() => {
+    const by = new Map<string, Run[]>()
+    for (const x of seen) if (x.entry) (by.get(x.entry.sym.id) ?? by.set(x.entry.sym.id, []).get(x.entry.sym.id)!).push(x.run)
+    return by
+  }, [seen])
+  const strays = useMemo(() => seen.filter((x) => !x.entry).map((x) => x.run), [seen])
+  const [runId, setRunId] = useState<string | null>(null)
+  const [openRuns, setOpenRuns] = useState<Set<string>>(() => new Set())
+  const [ranOnly, setRanOnly] = useState(false)
+  const picked = runId && mode === 'systems' ? (seen.find((x) => x.run.id === runId) ?? null) : null
+  const run = picked?.run ?? null
+  const matched = picked?.m ?? null
+  const runEntry = picked?.entry ?? null
+  const could = useMemo(() => (runEntry ? flowFrom(index, runEntry.sym) : null), [runEntry, index])
+  // While live, the same run is read again every poll, and can gain spans: only a change in what
+  // it holds makes a new route (a new route starts the stepper over).
+  const pickedKey = picked ? `${picked.run.id}:${picked.run.spans.length}` : ''
+  const runRoute = useMemo<Route | null>(() => {
+    if (!picked) return null
+    const r = routeFrom(picked.m)
+    if (!r || !could) return r
+    const nodes = (ids: (string | null)[]) => new Set(ids.flatMap((id) => (id && node(id) != null ? [node(id)!] : [])))
+    const predicted = nodes(could.steps.map((st) => st.sym.id))
+    const below = under(picked.run, picked.at)
+    const inside = nodes(picked.m.sym.map((id, i) => (below[i] ? id : null)))
+    // calls too short for the board were still seen
+    const caught = nodes(matchRun(picked.run, keys, 0).sym)
+    const ghost = new Set([...predicted].filter((i) => !r.no.has(i) && !caught.has(i)))
+    const flowIds = could.steps.map((st) => node(st.sym.id))
+    const links = could.steps.slice(1).flatMap((st, n) => {
+      const a = flowIds[st.parent], b = flowIds[n + 1]
+      return a != null && b != null && (ghost.has(a) || ghost.has(b)) ? [{ a, b }] : []
+    })
+    return { ...r, ghost: { ids: ghost, links }, inside, surprise: new Set([...inside].filter((i) => !predicted.has(i))) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedKey, could, routeFrom, node])
+  const route = runRoute ?? flowRoute
+  const following = !!route
   const [step, setStep] = useState(0)
   const at = route ? Math.min(step, route.ids.length - 1) : 0
+  const [playing, setPlaying] = useState(false)
+  // A function picked while a run is replayed takes its place: two cards never show at once.
+  // Clicking one of the run's own steps on the board steps the run instead, so it does not get here.
+  useEffect(() => {
+    if (fn) setRunId(null)
+  }, [fn])
+  // A run that is no longer in the list (going live replaces the recording) is left, rather than
+  // its card vanishing while the board still thinks it is replaying it.
+  useEffect(() => {
+    if (runId && !seen.some((x) => x.run.id === runId)) setRunId(null)
+  }, [runId, seen])
 
   const q = query.trim().toLowerCase()
   const match = useCallback(
@@ -148,6 +259,15 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     colors: {} as Record<string, string>,
     font: 'sans-serif',
     widths: new Map<string, number>(),
+    pulses: [] as Pulse[],
+    /** When the current step began, for the dot that runs into it. */
+    stepT0: 0,
+    /**
+     * The panels over the board, as boxes in canvas pixels, so names are not drawn under them.
+     * Null means measure again: invalidate() clears it, since it is called whenever the scene
+     * or the size changes, while the frames an animation asks for keep it.
+     */
+    obstacles: null as number[][] | null,
   })
   /** Set by a click on the board, so picking a function you are looking at does not move the camera. */
   const quiet = useRef(false)
@@ -157,9 +277,30 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
 
   const invalidate = useCallback(() => {
     const s = live.current
+    s.obstacles = null
     if (!s.raf) s.raf = requestAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /**
+   * Where the panels sit over the board. The wrapper takes no room of its own (it is
+   * display: contents, and the canvas and panels are fixed), so boxes are taken relative to the
+   * canvas, which is what label positions are measured in.
+   */
+  const measureObstacles = () => {
+    const cv = canvas.current
+    const root = wrap.current
+    if (!cv || !root) return []
+    const origin = cv.getBoundingClientRect()
+    const out: number[][] = []
+    // the bar is a full-width row that lets clicks through, so its pieces count, not the row
+    for (const el of root.querySelectorAll('.sp-card, .sp-start, .sp-bar > *, .sp-legend, .sp-zoom')) {
+      const r = el.getBoundingClientRect()
+      if (!r.width || !r.height) continue
+      out.push([r.left - origin.left - 4, r.top - origin.top - 4, r.right - origin.left + 4, r.bottom - origin.top + 4])
+    }
+    return out
+  }
 
   function frame(now: number) {
     const s = live.current
@@ -335,6 +476,19 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
 
     // the calls of the function under the pointer, or of the one picked
     // a flow: the calls already walked are drawn full, the ones still ahead faint
+    // a run: the rest of its flow, what could have run and was not seen, dotted and faint
+    if (p.flow?.ghost && s.sysA > 0.5) {
+      ctx.strokeStyle = c.muted
+      ctx.lineWidth = 1
+      ctx.setLineDash([2, 4])
+      for (const l of p.flow.ghost.links) {
+        const a = at(l.a), b = at(l.b)
+        if (!a || !b) continue
+        ctx.globalAlpha = Math.min(a.a, b.a) * 0.45
+        line(a, b, 0.14)
+      }
+      ctx.setLineDash([])
+    }
     if (p.flow && s.sysA > 0.5) {
       ctx.strokeStyle = c.thread
       ctx.fillStyle = c.thread
@@ -342,7 +496,10 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
       for (const l of p.flow.links) {
         const a = at(l.a), b = at(l.b)
         if (!a || !b) continue
-        ctx.globalAlpha = Math.min(a.a, b.a) * (p.flow.no.get(l.b)! <= p.step ? 0.9 : 0.28)
+        // a call is walked once both its ends are reached: in a run, a function can be called
+        // again later from one that has not been reached yet
+        const walked = Math.max(p.flow.no.get(l.a) ?? Infinity, p.flow.no.get(l.b) ?? Infinity) <= p.step
+        ctx.globalAlpha = Math.min(a.a, b.a) * (walked ? 0.9 : 0.28)
         ctx.setLineDash(l.impl ? [4, 4] : [])
         line(a, b, 0.14)
         // an arrowhead where the call lands, pointing the way the curve comes in
@@ -360,6 +517,69 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
       }
     }
     const cur = p.flow ? p.flow.ids[p.step] : p.sel
+
+    /** A point on the curve line() draws from a to b, `t` of the way along. */
+    const along = (a: Dot, b: Dot, t: number) => {
+      const ax = X(a.x), ay = Y(a.y), bx = X(b.x), by = Y(b.y)
+      const cx = (ax + bx) / 2 - (by - ay) * 0.14, cy = (ay + by) / 2 + (bx - ax) * 0.14
+      const u = 1 - t
+      return [u * u * ax + 2 * u * t * cx + t * t * bx, u * u * ay + 2 * u * t * cy + t * t * by]
+    }
+    // drawn after the functions, so a dot is never under one
+    const sparks: [number, number, number][] = []
+    const spark = (x: number, y: number, alpha: number) => void sparks.push([x, y, alpha])
+    const drawSpark = (x: number, y: number, alpha: number) => {
+      ctx.globalAlpha = alpha * 0.25
+      ctx.fillStyle = c.thread
+      circle(x, y, 9)
+      ctx.fill()
+      ctx.globalAlpha = alpha
+      circle(x, y, 4)
+      ctx.fill()
+    }
+    // the dot that runs along the call into the step just reached, from a function already
+    // reached; with no such call (the first step, say) there is no dot
+    if (p.flow && s.sysA > 0.5 && !calm) {
+      const flow = p.flow
+      const into = flow.links.find((l) => l.b === cur && (flow.no.get(l.a) ?? Infinity) < p.step)
+      const t = (now - s.stepT0) / HOP
+      if (into && t < 1 && at(into.a) && at(cur)) {
+        const [x, y] = along(at(into.a)!, at(cur)!, ease(Math.max(0, t)))
+        spark(x, y, 1)
+        again = true
+      }
+    }
+    // live: each run that comes in plays once along its calls
+    if (s.pulses.length && p.mode === 'systems' && s.sysA > 0.5) {
+      s.pulses = s.pulses.filter((q) => now - q.t0 < (q.links.length + 1) * 110 + HOP + 600)
+      for (const q of s.pulses) {
+        const age = now - q.t0
+        const fade = Math.max(0, 1 - Math.max(0, age - (q.links.length * 110 + HOP)) / 600)
+        ctx.strokeStyle = c.thread
+        ctx.lineWidth = 1.2
+        q.links.forEach(([a, b], j) => {
+          const t = (age - j * 110) / HOP
+          const A = at(a), B = at(b)
+          if (t <= 0 || !A || !B) return
+          ctx.globalAlpha = 0.45 * fade
+          line(A, B, 0.14)
+          if (t < 1 && !calm) {
+            const [x, y] = along(A, B, ease(t))
+            spark(x, y, fade)
+          }
+        })
+        for (const i of q.nodes) {
+          const d = at(i)
+          if (!d) continue
+          ctx.globalAlpha = 0.7 * fade
+          ctx.strokeStyle = c.thread
+          ctx.lineWidth = 1.5
+          circle(X(d.x), Y(d.y), Math.max(p.nodes[i].r * k, 2) + 3)
+          ctx.stroke()
+        }
+      }
+      if (s.pulses.length) again = true
+    }
 
     const focus = p.mode === 'systems' ? (s.hover >= 0 ? s.hover : p.flow ? -1 : p.sel) : -1
     const near = focus >= 0 && at(focus) ? new Set([focus, ...p.nodes[focus].ins, ...p.nodes[focus].outs]) : null
@@ -386,17 +606,26 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
       const n = p.nodes[i]
       const sx = X(d.x), sy = Y(d.y), r = Math.max(n.r * k, 1.6)
       if (sx < -r || sx > w + r || sy < -r || sy > h + r) continue
-      ctx.globalAlpha = d.a * (!p.match(n) ? 0.13 : p.flow ? (p.flow.no.has(i) || near?.has(i) ? 1 : 0.13) : near && !near.has(i) ? 0.3 : 1)
+      ctx.globalAlpha = d.a * (!p.match(n) ? 0.13 : p.flow ? (p.flow.no.has(i) || near?.has(i) ? 1 : p.flow.ghost?.ids.has(i) ? 0.4 : 0.13) : near && !near.has(i) ? 0.3 : 1)
       ctx.fillStyle = dirColor(n.dir, p.dark)
       circle(sx, sy, r)
       ctx.fill()
     }
+    // a run: what ran that its flow does not show
+    if (p.flow?.surprise) for (const i of p.flow.surprise) ring(i, c.pin1, 2)
     if (s.hover >= 0 && s.hover !== cur) ring(s.hover, c.muted, 1.5)
     if (cur >= 0) ring(cur, c.ink, 2)
+    for (const [x, y, alpha] of sparks) drawSpark(x, y, alpha)
 
-    // names, the most connected first, none on top of another
+    // names, the most connected first, none on top of another or under a panel
     const boxes: number[][] = []
+    const obstacles = s.obstacles ?? (s.obstacles = measureObstacles())
+    const overlaps = (box: number[], list: number[][]) => list.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])
+    const inside = (box: number[]) => box[0] >= 0 && box[1] >= 0 && box[2] <= w && box[3] <= h
+    // each function is named once: the current step and the hovered one come first, in their box
+    const named = new Set<number>()
     const label = (i: number, force: boolean) => {
+      if (named.has(i)) return
       const d = at(i)
       if (!d || d.a < 0.5) return
       const n = p.nodes[i]
@@ -407,13 +636,26 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
       const name = (no == null ? '' : `${no + 1} · `) + (force ? n.qname : n.name.length > 30 ? n.name.slice(0, 29) + '…' : n.name)
       const tw = width(name, font)
       const r = Math.max(n.r * k, 2) + 6
+      // where the name can go, in order: right of the dot, left of it, above, below. In an orbit
+      // the sun's name goes above and the names on the left side hang to the left, first.
+      const right: [number, number] = [sx + r, sy - 8]
+      const leftOf: [number, number] = [sx - r - tw, sy - 8]
+      const above: [number, number] = [sx - tw / 2, sy - r - 16]
+      const below: [number, number] = [sx - tw / 2, sy + r - 1]
       const sun = p.mode === 'orbit' && i === p.sel
       const left = p.mode === 'orbit' && d.x < -1
-      const x0 = sun ? sx - tw / 2 : left ? sx - r - tw : sx + r
-      const y0 = sun ? sy - r - 16 : sy - 8
-      const box = [x0 - 4, y0 - 1, x0 + tw + 4, y0 + 17]
-      if (!force && boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return
+      const spots = sun ? [above, right, leftOf, below] : left ? [leftOf, right, above, below] : [right, leftOf, above, below]
+      const boxOf = ([x0, y0]: [number, number]) => [x0 - 4, y0 - 1, x0 + tw + 4, y0 + 17]
+      // a name that must show (the current step, the one under the pointer) takes the first spot
+      // clear of the panels, or the first spot when none is
+      const spot = force
+        ? (spots.find((q) => inside(boxOf(q)) && !overlaps(boxOf(q), obstacles)) ?? spots.find((q) => !overlaps(boxOf(q), obstacles)) ?? spots[0])
+        : spots.find((q) => inside(boxOf(q)) && !overlaps(boxOf(q), obstacles) && !overlaps(boxOf(q), boxes))
+      if (!spot) return
+      const [x0, y0] = spot
+      const box = boxOf(spot)
       boxes.push(box)
+      named.add(i)
       ctx.globalAlpha = 1
       if (force) {
         ctx.fillStyle = c.surface
@@ -453,7 +695,8 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
       drawn++
     }
     ctx.globalAlpha = 1
-    if (again) invalidate()
+    // the next frame of an animation: nothing outside the canvas changed, so the panels are not measured again
+    if (again && !s.raf) s.raf = requestAnimationFrame(frame)
   }
 
   // ---- camera ----
@@ -463,7 +706,8 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     const wide = s.w > 760
     // in an orbit the names hang off both sides, so they get room of their own
     const names = scene.current.orb && wide ? 190 : 0
-    return { t: wide ? 124 : 276, l: (startOn && wide && !scene.current.orb ? 332 : 24) + names, r: (centre && wide ? 356 : 24) + names, b: 92 + (centre && !wide ? s.h * 0.34 : 0) }
+    const card = !!centre || !!run
+    return { t: wide ? 124 : 276, l: (startOn && wide && !scene.current.orb ? 332 : 24) + names, r: (card && wide ? 356 : 24) + names, b: 92 + (card && !wide ? s.h * 0.34 : 0) }
   }
   const flyTo = (to: View, instant = false) => {
     const s = live.current
@@ -539,7 +783,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     },
     file: (b) => fitBodies([b]),
     clear: () => {
-      if (mode === 'systems' && centre && !flowing) onSelect(null, 'pick', false)
+      if (mode === 'systems' && centre && !following) onSelect(null, 'pick', false)
     },
   }
 
@@ -677,7 +921,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   useEffect(() => {
     const s = live.current
     const css = getComputedStyle(document.documentElement)
-    for (const name of ['bg', 'stage', 'surface', 'ink', 'muted', 'faint', 'rule', 'thread', 'pin0']) s.colors[name] = css.getPropertyValue('--' + name).trim()
+    for (const name of ['bg', 'stage', 'surface', 'ink', 'muted', 'faint', 'rule', 'thread', 'pin0', 'pin1']) s.colors[name] = css.getPropertyValue('--' + name).trim()
     s.colors.wire = dark ? 'rgb(255 255 255 / 0.13)' : 'rgb(0 0 0 / 0.11)'
     s.font = getComputedStyle(document.body).fontFamily
     s.widths.clear()
@@ -712,7 +956,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   useEffect(() => {
     if (lastSel.current === selected) return
     lastSel.current = selected
-    if (flowing) return void (quiet.current = false)
+    if (following) return void (quiet.current = false)
     if (!quiet.current) return void (mode === 'systems' && selected >= 0 && showNode(selected))
     quiet.current = false
     // clicked on the board: it stays put, unless the panel that just opened would cover the function
@@ -731,14 +975,25 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   // a flow starts at its first step with all of it in view; each step after that is brought in if it is out of sight
   useEffect(() => {
     setStep(0)
+    setPlaying(false)
     if (route) fitFlow()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route])
-  const stepRow = useRef<HTMLButtonElement>(null)
+  // playing: one step a beat, stopping at the end
   useEffect(() => {
+    if (!playing || !route) return
+    if (at >= route.ids.length - 1) return setPlaying(false)
+    const timer = setTimeout(() => setStep(at + 1), at === 0 ? BEAT / 2 : BEAT)
+    return () => clearTimeout(timer)
+  }, [playing, at, route])
+  const stepRow = useRef<HTMLButtonElement>(null)
+  const logRow = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    live.current.stepT0 = performance.now()
     const spot = route && sys.pos.get(route.ids[at])
     if (spot && at > 0) bringIn(spot)
     if (at > 0) stepRow.current?.scrollIntoView({ block: 'nearest' })
+    if (at > 0) logRow.current?.scrollIntoView({ block: 'nearest' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at])
 
@@ -751,9 +1006,27 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   const pick = (n: SNode) => onSelect(n.sym, mode === 'orbit' ? 'orbit' : 'pick', mode === 'orbit')
   const follow = (sym: Sym) => {
     if (live.current.w <= 760) setStartOn(false)
+    setRunId(null)
     onSelect(sym, 'flow', true)
   }
+  /** Replays a run on the board. A function picked or a flow being followed gives way to it. */
+  const replay = (r: Run) => {
+    if (live.current.w <= 760) setStartOn(false)
+    setRunId(r.id)
+    const from = seen.find((x) => x.run.id === r.id)?.entry
+    if (from) setOpenRuns((o) => new Set(o).add(from.sym.id))
+    if (centre) onSelect(null, 'pick', flowing)
+  }
+  const openRunsOf = (id: string) => setOpenRuns((o) => (o.has(id) ? new Set([...o].filter((x) => x !== id)) : new Set(o).add(id)))
   const go = (by: number) => route && setStep((n) => clamp(n + by, 0, route.ids.length - 1))
+  /** Back and Next take over from a playing run or flow. */
+  const goBy = (by: number) => (setPlaying(false), go(by))
+  /** Play or pause, for the Play button and the Space key alike; playing again from the last step starts over. */
+  const togglePlay = () => {
+    if (!route) return
+    if (!playing && at >= route.ids.length - 1) setStep(0)
+    setPlaying(!playing)
+  }
   const toggleDir = (dir: number) => {
     const next = new Set(dirsOn)
     if (!next.delete(dir)) next.add(dir)
@@ -773,13 +1046,18 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     if (e.key === 'Escape') {
       if (typing && query) setQuery('')
       else if (mode === 'orbit' && centre) onSelect(centre.sym, 'pick', true)
+      else if (run) setRunId(null)
       else if (flowing) onSelect(null, 'pick', true)
       else if (centre) onSelect(null, 'pick', false)
       return
     }
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return
     if (route && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-      go(e.key === 'ArrowRight' ? 1 : -1)
+      goBy(e.key === 'ArrowRight' ? 1 : -1)
+      return e.preventDefault()
+    }
+    if (route && e.key === ' ' && (e.target as HTMLElement).tagName !== 'BUTTON') {
+      togglePlay()
       return e.preventDefault()
     }
     const s = live.current
@@ -823,34 +1101,94 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   // ---- start here, and the flow panel ----
 
   const sq = startQ.trim().toLowerCase()
-  const entryRow = (e: Entry) => {
-    const n = model.byId.get(e.sym.id)!
-    const space = e.kind === 'http' ? e.label.indexOf(' ') : -1
+  const clock = (us: number) => new Date(us / 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  /** One run: under its starting point by when it ran, on its own by what it was. */
+  const runRow = (r: Run, full: boolean) => {
+    const space = r.kind === 'http' ? r.label.indexOf(' ') : -1
     return (
-      <button key={n.i} className="sp-row" aria-pressed={flowing && centre?.i === n.i} onClick={() => follow(e.sym)} title={`${n.qname}, in ${index.files[n.file].path}. It can end up calling ${plural(e.reach, 'function')}.`}>
-        <i style={{ background: dirColor(n.dir, dark) }} />
-        {space > 0 ? (
+      <button key={r.id} className={`sp-row sp-run${r.error ? ' bad' : ''}${full ? ' full' : ''}`} aria-pressed={r.id === run?.id} onClick={() => replay(r)} title={`Replay ${r.label}: ${r.error ? 'failed, ' : ''}${duration(r.dur)}, at ${clock(r.start)}`}>
+        {!full ? (
           <span>
-            <small>{e.label.slice(0, space)}</small> {e.label.slice(space + 1)} <em>{n.name}</em>
+            <small>{clock(r.start)}</small>
+          </span>
+        ) : space > 0 ? (
+          <span>
+            <small>{r.label.slice(0, space)}</small> {r.label.slice(space + 1)}
           </span>
         ) : (
           <span>
-            {n.name}
-            <em> {e.kind === 'other' ? n.qname.slice(0, -n.name.length - 1) : `${n.qname.slice(0, -n.name.length - 1)} · ${e.label}`}</em>
+            <small>timer</small> {r.label}
           </span>
         )}
-        <b>{e.reach}</b>
+        <b>
+          {/* said in words too, so a failure does not rest on its colour alone */}
+          {r.error && <strong className="sp-fail">failed · </strong>}
+          {r.status != null && <em>{r.status} · </em>}
+          {duration(r.dur)}
+        </b>
       </button>
     )
   }
+  const entryRow = (e: Entry) => {
+    const n = model.byId.get(e.sym.id)!
+    const space = e.kind === 'http' ? e.label.indexOf(' ') : -1
+    const ran = ranFrom.get(e.sym.id) ?? []
+    const open = openRuns.has(e.sym.id)
+    const bad = ran.filter((r) => r.error).length
+    return (
+      <div key={n.i} className={`sp-entry${seen.length && !ran.length ? ' quiet' : ''}`}>
+        <div className="sp-pair">
+          <button className="sp-row" aria-pressed={flowing && centre?.i === n.i} onClick={() => follow(e.sym)} title={`Follow its flow: ${n.qname}, in ${index.files[n.file].path}. It can end up calling ${plural(e.reach, 'function')}.${seen.length && !ran.length ? ` It was not seen ${runs.source === 'live' ? 'since going live' : 'while this was recorded'}.` : ''}`}>
+            <i style={{ background: dirColor(n.dir, dark) }} />
+            {space > 0 ? (
+              <span>
+                <small>{e.label.slice(0, space)}</small> {e.label.slice(space + 1)} <em>{n.name}</em>
+              </span>
+            ) : (
+              <span>
+                {n.name}
+                <em> {e.kind === 'other' ? n.qname.slice(0, -n.name.length - 1) : `${n.qname.slice(0, -n.name.length - 1)} · ${e.label}`}</em>
+              </span>
+            )}
+            {!seen.length && <b>{e.reach}</b>}
+          </button>
+          {ran.length > 0 && (
+            <button className={`sp-count${bad ? ' bad' : ''}`} aria-expanded={open} onClick={() => openRunsOf(e.sym.id)} title={`Ran ${plural(ran.length, 'time')}, usually in ${duration(median(ran))}${bad ? `; ${bad} failed` : ''}. ${open ? 'Hide' : 'Show'} the runs.`}>
+              {ran.length}× <small>{duration(median(ran))}</small>
+              {bad > 0 && <small className="sp-fail"> · {bad} failed</small>}
+            </button>
+          )}
+        </div>
+        {open && <div className="sp-runs">{ran.map((r) => runRow(r, false))}</div>}
+      </div>
+    )
+  }
   const groups = ENTRY_KINDS.map(([kind, label, title]) => {
-    const all = entries.filter((e) => e.kind === kind)
+    const all = entries.filter((e) => e.kind === kind && (!ranOnly || ranFrom.has(e.sym.id)))
     const list = sq ? all.filter((e) => (e.label + ' ' + qualifiedName(index, e.sym)).toLowerCase().includes(sq)) : all
     return { kind, label, title, list, open: !!sq || allOf.has(kind) }
   }).filter((g) => g.list.length)
   const stepNow = flowed?.steps[at]
   const stepFiles = flowed ? new Set(flowed.steps.map((st) => st.sym.def.file)).size : 0
   const entryNow = flowing && centre ? entries.find((e) => e.sym === centre.sym) : undefined
+
+  // the run card
+  const strayList = sq ? strays.filter((r) => r.label.toLowerCase().includes(sq)) : strays
+  const stepNode = route && run ? route.ids[at] : -1
+  const stepSym = stepNode >= 0 ? model.nodes[stepNode].sym.id : null
+  const stepSpans = run && matched ? run.spans.filter((_, i) => matched.sym[i] === stepSym) : []
+  const both = runRoute?.inside && runRoute.ghost ? [...runRoute.inside].filter((i) => !runRoute.surprise!.has(i)).length : 0
+  const toStep = (i: number) => runRoute?.no.has(i) && (setPlaying(false), setStep(runRoute.no.get(i)!))
+  /**
+   * A log line as the log shows it, and in full: spanLine shortens a statement to keep rows
+   * short, but the tooltip and the current step's rows, which wrap, show all of it. An outgoing
+   * call already carries its whole URL; only the row's width cuts it.
+   */
+  const logLine = (sp: Span, sort: ReturnType<typeof spanSort>) => {
+    const shown = sort === 'db' ? spanLine(sp).replace(/^[^:]+: /, '') : spanLine(sp)
+    const stmt = sp.attrs['db.query.text'] ?? sp.attrs['db.statement']
+    return { shown, full: sort === 'db' && stmt != null ? String(stmt).replace(/\s+/g, ' ').trim() : shown }
+  }
 
   if (!model.nodes.length)
     return (
@@ -878,10 +1216,10 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
             ← Whole repo
           </button>
         )}
-        {entries.length > 0 && mode === 'systems' && (
+        {(entries.length > 0 || seen.length > 0) && mode === 'systems' && (
           <div className="sp-seg">
-            <button aria-pressed={startOn} onClick={() => setStartOn(!startOn)} title="The places where work begins in this repo: routes, timers, listeners, main">
-              Start here
+            <button aria-pressed={startOn} onClick={() => setStartOn(!startOn)} title="The places where work begins in this repo, and how often each ran: routes, timers, listeners, main">
+              Start here{runs.live && <i className="sp-live" aria-label="live" />}
             </button>
           </div>
         )}
@@ -922,12 +1260,148 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
           </div>
         )}
         <p className="sp-note">
-          {filtered ? `${hits.length} of ${shown} stand out.` : flowed ? `${plural(flowed.steps.length, 'function')} in this flow.` : mode === 'orbit' ? `${plural(shown, 'function')} drawn${orb?.more ? `, ${orb.more} more left out` : ''}.` : `${plural(shown, 'function')} in ${plural(sys.files.length, 'file')}.`}
+          {filtered ? `${hits.length} of ${shown} stand out.` : run && runRoute ? `${plural(runRoute.ids.length, 'function')} ran on the board.` : flowed ? `${plural(flowed.steps.length, 'function')} in this flow.` : mode === 'orbit' ? `${plural(shown, 'function')} drawn${orb?.more ? `, ${orb.more} more left out` : ''}.` : `${plural(shown, 'function')} in ${plural(sys.files.length, 'file')}.`}
           {filtered && (
             <button onClick={reset}>Reset</button>
           )}
         </p>
       </div>
+
+      {run && matched && runRoute && (
+        <aside className="sp-card" aria-label={`The run of ${run.label}`}>
+          <header>
+            <span className="chip">{run.kind === 'job' ? 'Timer run' : 'Request'}</span>
+            {run.error && <span className="chip bad">Failed</span>}
+            {run.status != null && <span className={`chip${run.error ? ' bad' : ''}`}>{run.status}</span>}
+            <span className="chip">{clock(run.start)}</span>
+            <button className="icon-btn ml-auto h-7 w-7 flex-none" onClick={() => setRunId(null)} aria-label="Leave the run" title="Leave the run (Esc)">
+              ✕
+            </button>
+          </header>
+          <h2>{run.label}</h2>
+          <p className="sp-says">
+            Took {duration(run.dur)}. {plural(run.spans.length, 'step')} were traced; {plural(runRoute.ids.length, 'function')} of this repo are on the board, numbered in the order they ran.
+            {matched.named > matched.found && ` ${matched.named - matched.found} traced calls are to code outside the index.`}
+          </p>
+          {runEntry && runRoute?.ghost && (
+            <div className="sp-diff">
+              <p>
+                Against{' '}
+                <button className="sp-link" onClick={() => follow(runEntry.sym)} title="Follow the flow read from the code, step by step">
+                  its flow
+                </button>
+                , read from the code:
+              </p>
+              <ul>
+                <li>
+                  <i className="ran" />
+                  <span>{plural(both, 'function')} ran as the flow says</span>
+                </li>
+                {runRoute.surprise!.size > 0 && (
+                  <li title="Work handed to another thread, an implementation picked while it ran, or a call the reading of the code missed">
+                    <i className="extra" />
+                    <span>
+                      {runRoute.surprise!.size} ran that the flow does not show:{' '}
+                      {[...runRoute.surprise!].map((i, n) => (
+                        <span key={i}>
+                          {n > 0 && ', '}
+                          <button className="sp-link" onClick={() => toStep(i)}>
+                            {model.nodes[i].qname}
+                          </button>
+                        </span>
+                      ))}
+                    </span>
+                  </li>
+                )}
+                <li>
+                  <i className="ghost" />
+                  <span title="The recorder does not catch every function, so some of these may have run.">{runRoute.ghost.ids.size} more in its code, not seen in this run</span>
+                </li>
+              </ul>
+            </div>
+          )}
+          <div className="sp-stepper">
+            <button className="btn" onClick={() => goBy(-1)} disabled={at === 0} title="The step before (←)">
+              ←
+            </button>
+            <button className="btn primary" onClick={togglePlay} title="Play the run step by step (Space)">
+              {playing ? 'Pause' : at >= runRoute.ids.length - 1 ? 'Replay' : 'Play'}
+            </button>
+            <span>
+              Step {at + 1} of {runRoute.ids.length}
+            </span>
+            <button className="btn" onClick={() => goBy(1)} disabled={at === runRoute.ids.length - 1} title="The next step (→)">
+              →
+            </button>
+          </div>
+          {stepNode >= 0 && (
+            <div className="sp-now">
+              <b>{model.nodes[stepNode].qname}</b>
+              <span>
+                {base(index.files[model.nodes[stepNode].file].path)}:{model.nodes[stepNode].sym.def.line}
+                {stepSpans.length > 1 && `, ran ${stepSpans.length} times, ${duration(stepSpans.reduce((t, x) => t + x.dur, 0))} in all`}
+                {runRoute.surprise?.has(stepNode) && '. Its flow does not show it.'}
+                {runRoute.ghost && runRoute.inside && !runRoute.inside.has(stepNode) && '. It ran before the starting point.'}
+              </span>
+              <div className="sp-acts">
+                <Go to={toFunction(index, model.nodes[stepNode].sym)} className="btn">
+                  Read the code
+                </Go>
+                <button className="btn" onClick={() => (setRunId(null), onSelect(model.nodes[stepNode].sym, 'orbit', true))}>
+                  Its orbit
+                </button>
+              </div>
+            </div>
+          )}
+          <h3 title="Every step of the trace, indented by what ran under what. The bar under each is when it ran and for how long, across the whole run.">What happened</h3>
+          <ol className="sp-log">
+            {run.spans.map((sp, i) => {
+              const own = matched.owner[i] >= 0 ? matched.sym[matched.owner[i]] : null
+              const node = own ? model.byId.get(own)?.i : undefined
+              const here = own != null && own === stepSym
+              const head = here && matched.sym[i] === stepSym && run.spans.findIndex((_, j) => matched.sym[j] === stepSym) === i
+              const sort = spanSort(sp)
+              const line = logLine(sp, sort)
+              // a row that belongs to a step on the board goes to it, by click or by keyboard
+              const jump = node != null && runRoute.no.has(node) ? () => (setPlaying(false), setStep(runRoute.no.get(node)!)) : null
+              return (
+                <li
+                  key={sp.id}
+                  ref={head ? logRow : undefined}
+                  className={`${sort}${here ? ' here' : ''}${matched.sym[i] ? ' on' : ''}${sp.error ? ' bad' : ''}`}
+                  style={{ paddingLeft: 6 + Math.min(matched.depth[i], 8) * 10 }}
+                  title={line.full}
+                  {...(jump && {
+                    role: 'button',
+                    tabIndex: 0,
+                    onClick: jump,
+                    onKeyDown: (e: KeyboardEvent) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      // the board's own Space key would play the run as well
+                      e.preventDefault()
+                      e.stopPropagation()
+                      jump()
+                    },
+                  })}
+                >
+                  <small>{sort === 'db' ? String(sp.attrs['db.system.name'] ?? sp.attrs['db.system'] ?? 'db') : sort === 'request' ? 'in' : sort === 'call' ? 'out' : matched.sym[i] ? String(runRoute.no.get(node!)! + 1) : ''}</small>
+                  <span>{here ? line.full : line.shown}</span>
+                  <b>
+                    {sp.error && (
+                      <>
+                        <em className="sp-x" aria-hidden="true">✗ </em>
+                        <em className="sr-only">failed, </em>
+                      </>
+                    )}
+                    {duration(sp.dur)}
+                  </b>
+                  <i className="sp-wf" style={{ left: `${((sp.start - run.start) / Math.max(run.dur, 1)) * 100}%`, width: `${Math.max((sp.dur / Math.max(run.dur, 1)) * 100, 0.5)}%` }} />
+                </li>
+              )
+            })}
+          </ol>
+        </aside>
+      )}
 
       {centre && flowed && stepNow && (
         <aside className="sp-card" aria-label={`The flow from ${centre.qname}`}>
@@ -946,14 +1420,17 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
           </p>
           {flowed.steps.length > 1 && (
             <div className="sp-stepper">
-              <button className="btn" onClick={() => go(-1)} disabled={at === 0} title="The step before (←)">
-                ← Back
+              <button className="btn" onClick={() => goBy(-1)} disabled={at === 0} title="The step before (←)" aria-label="Back">
+                ←
+              </button>
+              <button className="btn primary" onClick={togglePlay} title="Play the flow step by step (Space)">
+                {playing ? 'Pause' : at >= flowed.steps.length - 1 ? 'Replay' : 'Play'}
               </button>
               <span>
                 Step {at + 1} of {flowed.steps.length}
               </span>
-              <button className="btn primary" onClick={() => go(1)} disabled={at === flowed.steps.length - 1} title="The next step (→)">
-                Next →
+              <button className="btn" onClick={() => goBy(1)} disabled={at === flowed.steps.length - 1} title="The next step (→)" aria-label="Next">
+                →
               </button>
             </div>
           )}
@@ -996,7 +1473,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
         </aside>
       )}
 
-      {centre && !flowed && (
+      {centre && !flowed && !run && (
         <aside className="sp-card" aria-label={`About ${centre.qname}`}>
           <header>
             <span className="chip">{centre.sym.kind}</span>
@@ -1052,8 +1529,8 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
         </aside>
       )}
 
-      <div className={`sp-side${centre ? ' with-card' : ''}`}>
-      {startOn && mode === 'systems' && entries.length > 0 && (
+      <div className={`sp-side${centre || run ? ' with-card' : ''}`}>
+      {startOn && mode === 'systems' && (entries.length > 0 || seen.length > 0) && (
         <section className="sp-start" aria-label="Start here">
           <header>
             <h2>Start here</h2>
@@ -1061,7 +1538,34 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
               ✕
             </button>
           </header>
-          <p>Where work begins in this repo. Pick one to follow what it sets off, step by step.</p>
+          {/* said after where the runs came from, not after the switch: going live shows nothing new until a request comes in */}
+          <p>
+            {runs.live && (runs.source !== 'live' || !seen.length)
+              ? 'Where work begins in this repo. Waiting for requests: use the program and they appear here.'
+              : !seen.length
+                ? 'Where work begins in this repo. Pick one to follow what it sets off, step by step.'
+                : `Where work begins, and how often it ran${runs.source === 'live' ? ' since going live' : runs.source === 'recording' ? ' while it was recorded' : ''}. Pick one to follow its flow; open its count to replay a real run.`}
+          </p>
+          {runs.live && runs.trouble && (
+            <p className="sp-trouble" role="status">
+              {runs.trouble}
+            </p>
+          )}
+          {(seen.length > 0 || runs.canLive) && (
+            <div className="sp-tools">
+              {seen.length > 0 && (
+                <button className="sp-chip" aria-pressed={ranOnly} onClick={() => setRanOnly(!ranOnly)} title="Hide the starting points that were not seen running">
+                  Only what ran <span>{ranFrom.size}</span>
+                </button>
+              )}
+              {runs.canLive && (
+                <button className="sp-chip" aria-pressed={runs.live} onClick={() => runs.setLive(!runs.live)} title="Read new traces from the Jaeger at localhost:16686 every couple of seconds; each request lights up its path on the board">
+                  {runs.live && <i className="sp-live" />}
+                  {runs.live ? 'Live' : 'Go live'}
+                </button>
+              )}
+            </div>
+          )}
           {entries.length > FEW && <input type="search" value={startQ} onChange={(e) => setStartQ(e.target.value)} placeholder={`Filter ${entries.length} starting points`} aria-label="Filter the starting points" />}
           <div className="sp-list">
             {groups.map((g) => (
@@ -1077,7 +1581,20 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
                 )}
               </div>
             ))}
-            {!groups.length && <p>No starting point matches.</p>}
+            {strayList.length > 0 && (
+              <div>
+                <h3 title="Runs that went through none of the starting points above">
+                  Other runs <span>{strayList.length}</span>
+                </h3>
+                {(sq || allOf.has('strays') ? strayList : strayList.slice(0, FEW)).map((r) => runRow(r, true))}
+                {!sq && !allOf.has('strays') && strayList.length > FEW && (
+                  <button className="sp-rest" onClick={() => setAllOf(new Set(allOf).add('strays'))}>
+                    Show all {strayList.length}
+                  </button>
+                )}
+              </div>
+            )}
+            {!groups.length && !strayList.length && <p>No starting point matches.</p>}
           </div>
         </section>
       )}
@@ -1105,7 +1622,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
       </div>
 
       <div className="sp-zoom">
-        <span>{flowed ? 'Drag to move, scroll to zoom, ← → to step through the flow' : 'Drag to move, scroll to zoom, double-click a function for its orbit'}</span>
+        <span>{run ? 'Space plays the run, ← → step through it' : flowed ? 'Drag to move, scroll to zoom, ← → to step through the flow' : 'Drag to move, scroll to zoom, double-click a function for its orbit'}</span>
         <button onClick={() => zoomBy(1 / 1.5)} aria-label="Zoom out" title="Zoom out (-)">
           −
         </button>

@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc -b --noEmit",
     "index": "node scripts/build-index.mjs",
+    "record": "node runtime/record.mjs",
     "index:sample": "node scripts/build-index.mjs sample --out public/data/sample.json"
   },
   "dependencies": {

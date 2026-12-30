@@ -10,10 +10,30 @@ export function isRawIndex(v: unknown): v is RawIndex {
   return !!r && Array.isArray(r.files) && Array.isArray(r.symbols) && r.files.every((f) => typeof f?.path === 'string' && Array.isArray(f.lines))
 }
 
+const inString = (text: string, col: number) => (text.slice(0, col).replace(/\\./g, '').match(/"/g)?.length ?? 0) % 2 === 1
+
+/**
+ * Where a definition's name really is. scip-java looks for the name from the top of the declaration,
+ * annotations included, so in `@PostMapping("/login") ... login()` it finds the word in the address.
+ * A definition inside a string is moved to the first place after it where the name is written as code.
+ */
+function settled(def: Pos, name: string, lines: string[] | undefined): Pos {
+  const text = lines?.[def.line - 1]
+  if (!text || !/^\w+$/.test(name) || !inString(text, def.col)) return def
+  const word = new RegExp(`\\b${name}\\b`, 'g')
+  for (let line = def.line; line <= Math.min(def.line + 12, lines!.length); line++) {
+    for (const m of lines![line - 1].matchAll(word)) {
+      if (line === def.line && m.index <= def.col) continue
+      if (!inString(lines![line - 1], m.index)) return { ...def, line, col: m.index, len: name.length }
+    }
+  }
+  return def
+}
+
 /** Turns the JSON into the lookup tables the views need. Occurrences that no longer fit the source are dropped. */
 export function buildIndex(raw: RawIndex, source: string): Index {
   const files = raw.files
-  const syms: Sym[] = raw.symbols.map((s, i) => ({ id: 's' + i, scip: s.id, name: s.name || s.id, kind: s.kind || 'symbol', def: s.def, body: s.body, refs: s.refs, impl: s.impl }))
+  const syms: Sym[] = raw.symbols.map((s, i) => ({ id: 's' + i, scip: s.id, name: s.name || s.id, kind: s.kind || 'symbol', def: settled(s.def, s.name ?? '', files[s.def.file]?.lines), body: s.body, refs: s.refs, impl: s.impl }))
   const occ: Map<number, Occ[]>[] = files.map(() => new Map())
   const defsIn: Sym[][] = files.map(() => [])
   const fits = (o: Pos) => {
