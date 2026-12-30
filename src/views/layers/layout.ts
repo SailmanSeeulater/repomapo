@@ -51,9 +51,14 @@ export function layout({ arch, width, room, active, height, tight }: Ask): Laid 
     if (passed && callers.length && i > 1) {
       callers.sort((a, b) => a.r.x - b.r.x)
       const [a, b] = [callers[0], callers.at(-1)!]
-      const inset = (r: Rect) => (open || r.w < 120 ? Math.min(40, r.w / 2) : r.w / 2)
-      x0 = a.r.x + (skips(a.id, i) ? inset(a.r) : 0)
-      x1 = b.r.x + b.r.w - (skips(b.id, i) ? inset(b.r) : 0)
+      const make = (inset: (r: Rect) => number) => {
+        // under a single box one side is room enough for the arrows that go on down
+        x0 = a.r.x + (a !== b && skips(a.id, i) ? inset(a.r) : 0)
+        x1 = b.r.x + b.r.w - (skips(b.id, i) ? inset(b.r) : 0)
+      }
+      make((r) => (open || r.w < 120 ? Math.min(40, r.w / 2) : r.w / 2))
+      // row after row of this would leave nothing to read
+      if ((x1 - x0) / row.length < (narrow ? 150 : 260)) make((r) => Math.min(40, r.w / 6))
     }
     const on = row.filter((id) => active?.has(id))
     const space = x1 - x0 - gapX * (row.length - 1)

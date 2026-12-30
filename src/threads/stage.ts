@@ -1,7 +1,7 @@
 import { baseName, dirName } from '../data/index'
 import type { Index, Pos } from '../types'
 import { LH, PAD, clamp, visibleRows, visualCol, wirePath, type Pt } from './geometry'
-import { ICON_CLOSE, esc, highlight } from './highlight'
+import { ICON_CLOSE, esc, highlight, tongueOf } from './highlight'
 import { COLLAPSE, activeSymbols, type ThreadsState } from './store'
 
 const OVERSCAN = 20
@@ -188,7 +188,7 @@ export class ThreadStage {
   /** Only the lines near the viewport exist in the DOM. Returns true when rows were rebuilt. */
   private renderRows(p: Pane, force = false): boolean {
     const { occ, libAt, libs, files } = this.index
-    const lines = files[p.file].lines
+    const lines = files[p.file].lines, tongue = tongueOf(files[p.file].path)
     const n = lines.length
     const [a, b] = visibleRows(p.body.scrollTop, p.body.clientHeight || 480, n)
     if (!force && (a >= p.from + 3 || p.from === 0) && (b <= p.to - 3 || p.to === n)) return false
@@ -202,10 +202,10 @@ export class ThreadStage {
       let at = 0
       for (const t of occ[p.file].get(l) ?? []) {
         if (t.start < at) continue
-        out += highlight(text.slice(at, t.start)) + `<span class="tok" role="button" tabindex="0" data-sym="${t.sym}" data-role="${t.role}">${esc(text.slice(t.start, t.end))}</span>`
+        out += highlight(text.slice(at, t.start), tongue) + `<span class="tok" role="button" tabindex="0" data-sym="${t.sym}" data-role="${t.role}">${esc(text.slice(t.start, t.end))}</span>`
         at = t.end
       }
-      out += highlight(text.slice(at))
+      out += highlight(text.slice(at), tongue)
       const here = libAt[p.file].get(l)
       const names = here ? esc(here.map((k) => libs[k].name).join(', ')) : ''
       const mark = here ? `<button class="lib" data-lib="${p.file}:${l}" title="Library: ${names}" aria-label="Library symbols on line ${l}: ${names}"></button>` : ''

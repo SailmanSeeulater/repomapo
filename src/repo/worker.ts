@@ -2,9 +2,13 @@ import { Language, Parser } from 'web-tree-sitter'
 import runtime from 'web-tree-sitter/web-tree-sitter.wasm?url'
 import kotlin from '@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm?url'
 import java from 'tree-sitter-java/tree-sitter-java.wasm?url'
+import python from 'tree-sitter-python/tree-sitter-python.wasm?url'
+import tsx from 'tree-sitter-typescript/tree-sitter-tsx.wasm?url'
+import typescript from 'tree-sitter-typescript/tree-sitter-typescript.wasm?url'
 import type { RawIndex } from '../types'
 import { list, parseRepo, readAll, repoKey, resolve, Told, type Listing } from './github'
-import { langOf, Reader, VERSION } from './reader'
+import type { Setting } from './find-mod'
+import { grammarOf, Reader, VERSION, type Grammar } from './reader'
 
 export type Said =
   | { is: 'listed'; listing: Listing }
@@ -13,6 +17,8 @@ export type Said =
   | { is: 'failed'; why: string }
   /** Nothing more to come: the map is put away for next time. */
   | { is: 'over' }
+
+const GRAMMARS: Record<Grammar, string> = { java, kotlin, python, tsx, typescript }
 
 const say = (m: Said) => postMessage(m)
 const bytes = async (url: string) => {
@@ -67,25 +73,32 @@ async function open(text: string) {
 
   const listing = await list(ref, commit, folder, get)
   say({ is: 'listed', listing })
-  const langs = new Set(listing.paths.map(langOf))
+  const wanted = [...new Set(listing.paths.map(grammarOf))]
   // the files start coming in while the parser is still loading
   const ready = (async () => {
-    const [run, k, j] = await Promise.all([bytes(runtime), langs.has('kotlin') ? bytes(kotlin) : null, langs.has('java') ? bytes(java) : null])
+    const [run, ...files] = await Promise.all([runtime, ...wanted.map((g) => GRAMMARS[g])].map(bytes))
     await Parser.init({ wasmBinary: run.buffer as ArrayBuffer })
-    return new Reader(new Parser(), { kotlin: k ? await Language.load(k) : undefined, java: j ? await Language.load(j) : undefined })
+    const grammars: Partial<Record<Grammar, Language>> = {}
+    for (const [i, g] of wanted.entries()) grammars[g] = await Language.load(files[i])
+    return new Reader(new Parser(), grammars)
   })()
   ready.catch(() => {})
+  const settings: Setting[] = []
+  // one that does not arrive only costs a few links
+  const set = readAll({ ...listing, paths: listing.settings }, get, (path, text) => void (text != null && settings.push({ path, text })))
   const work: Promise<void>[] = []
   const lost = await readAll(listing, get, (path, source) => {
     work.push(ready.then((reader) => say({ is: 'read', path, functions: source == null ? 0 : reader.add(path, source) })))
   })
   await Promise.all(work)
+  await set
   if (lost === listing.paths.length) throw new Told('GitHub listed the files but would not hand them over. Try again in a minute.')
   const { index } = (await ready).finish({
     repo: ref.name,
     from: { url: `https://github.com/${ref.owner}/${ref.name}`, commit, path: folder || undefined },
     left: listing.of - listing.paths.length + lost || undefined,
-  })
+  }, settings)
+  if (!index.symbols.some((s) => ['function', 'method', 'constructor'].includes(s.kind ?? ''))) throw new Told(`There are no functions in ${ref.owner}/${ref.name} to map.`)
   say({ is: 'done', raw: index })
   if (!lost) await keep(key, commit, index)
   say({ is: 'over' })

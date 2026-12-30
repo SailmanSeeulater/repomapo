@@ -19,6 +19,8 @@ export interface RawSymbol {
   refs: Pos[]
   /** The ids of what it implements or overrides, when that is defined in the repo too. */
   impl?: string[]
+  /** What sets it off, when the code around it says so: the kind, and "GET /users" or the like. */
+  on?: [string, string]
 }
 
 export type Extent = [number, number, number, number]
@@ -68,6 +70,7 @@ export interface Sym {
   refs: Pos[]
   /** The SCIP ids of what it implements or overrides. */
   impl?: string[]
+  on?: [string, string]
 }
 
 /** One end of an edge in the call graph: the other symbol, and the usages that make the edge. */

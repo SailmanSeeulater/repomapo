@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { LH, PAD, visibleRows, visualCol, wirePath, type Pt } from '../src/threads/geometry'
-import { esc, highlight } from '../src/threads/highlight'
+import { esc, highlight, tongueOf } from '../src/threads/highlight'
 import { MAX_PANES, PIN_COLORS, activeSymbols, useThreads } from '../src/threads/store'
 
 describe('visualCol', () => {
@@ -47,6 +47,12 @@ describe('wirePath', () => {
 })
 
 describe('highlight', () => {
+  it('goes by the language of the file', () => {
+    expect(highlight("def f(x): return 'def'", 'py')).toBe('<span class="k">def</span> f(x): <span class="k">return</span> <span class="s">\'def\'</span>')
+    expect(highlight('const from = `a`', tongueOf('x.tsx'))).toBe('<span class="k">const</span> <span class="k">from</span> = <span class="s">`a`</span>')
+    expect(highlight("don't let it's go", 'js')).toBe('don\'t <span class="k">let</span> it\'s go')
+    expect(highlight('from def', tongueOf('X.kt'))).toBe('from def')
+  })
   it('escapes markup', () => {
     expect(esc('a < b && "c"')).toBe('a &lt; b &amp;&amp; &quot;c&quot;')
     expect(highlight('List<Envelope>')).toBe('List&lt;Envelope&gt;')

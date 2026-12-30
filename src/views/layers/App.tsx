@@ -40,7 +40,10 @@ const FIRST = ['Post message', 'Log in', 'Load messages', 'Send due reminders']
 function examples(m: Model): Thing[] {
   const ran = m.things.filter((t) => t.runs.length)
   const named = FIRST.map((x) => ran.find((t) => t.title === x)).filter((t): t is Thing => !!t)
-  if (!ran.length) return m.things.filter((t) => t.kind === 'http' || t.kind === 'job').sort((a, b) => b.plan.length - a.plan.length).slice(0, 4)
+  if (!ran.length) {
+    const served = m.things.filter((t) => t.kind === 'http' || t.kind === 'job')
+    return [...(served.length ? served : m.things)].sort((a, b) => b.plan.length - a.plan.length).slice(0, 4)
+  }
   return [...named, ...ran.filter((t) => !named.includes(t)).sort((a, b) => b.runs.length - a.runs.length)].slice(0, 4)
 }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches

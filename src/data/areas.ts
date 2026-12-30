@@ -34,13 +34,30 @@ export function areasOf(paths: string[], most = MOST): Map<string, string> {
   return area
 }
 
+/**
+ * Which area a file is in. A repo that keeps nearly all of its files in one folder gets an area for
+ * each of those files: a map with one place on it says nothing.
+ */
+export function areaFinder(paths: string[], most = MOST): { of(path: string): string; all: Set<string> } {
+  const area = areasOf(paths, most), files = new Set<string>()
+  const by = new Map<string, string[]>()
+  for (const p of paths) (by.get(dirName(p)) ?? by.set(dirName(p), []).get(dirName(p))!).push(p)
+  const areas = new Set(area.values()).size
+  if (areas < 6) for (const list of by.values()) if (list.length > 3 && list.length > paths.length / 2 && areas - 1 + list.length <= most + 4) for (const p of list) files.add(p)
+  const of = (path: string) => (files.has(path) ? path : (area.get(dirName(path)) ?? dirName(path)))
+  return { of, all: new Set(paths.map(of)) }
+}
+
+const CODE = /\.(kt|java|py|[mc]?[jt]sx?)$/
 /** The path without what every build tool puts in it: src/main/java, src/commonMain/kotlin. */
-const telling = (d: string) => d.split('/').filter((x, i, all) => !PLAIN.has(x) && all[i - 1] !== 'src')
+const telling = (d: string) => bare(d).split('/').filter((x, i, all) => !PLAIN.has(x) && all[i - 1] !== 'src' && !/^[[(]/.test(x))
+/** A file goes by its name; one that stands for its folder, by the folder's. */
+const bare = (d: string) => (CODE.test(d) ? d.replace(/\/(__init__|index)\.\w+$/, '').replace(CODE, '') : d)
 
 /** What to call each area: the last part of its path, with more of it where two would be called the same. */
 export function namesOf(areas: Iterable<string>): Map<string, string> {
   const all = [...new Set(areas)], out = new Map<string, string>()
-  const own = (d: string) => telling(d).at(-1) ?? (d !== '.' ? baseName(d) : all.length > 1 ? 'everything else' : 'root')
+  const own = (d: string) => telling(d).at(-1)?.replace(/^_+(?=\w)/, '') ?? (d !== '.' ? baseName(bare(d)).replace(/^\((.+)\)$/, '$1') : all.length > 1 ? 'everything else' : 'root')
   const module = (d: string) => (d.includes('/src/') ? baseName(d.slice(0, d.indexOf('/src/'))) : '')
   const by = new Map<string, string[]>()
   for (const d of all) (by.get(own(d)) ?? by.set(own(d), []).get(own(d))!).push(d)
@@ -54,7 +71,7 @@ export function namesOf(areas: Iterable<string>): Map<string, string> {
       // the last part of its path that the others do not have; of the source folders only if nothing else tells them apart
       const theirs = new Set(same.filter((o) => o !== d).flatMap((o) => o.split('/')))
       const own = (parts: string[]) => parts.filter((x) => !theirs.has(x) && x !== name).at(-1)
-      const mine = own(telling(d)) ?? own(d.split('/'))
+      const mine = own(telling(d)) ?? own(d.split('/').filter((x) => !/^[[(]/.test(x)))
       const alone = !!mine && mine === module(d) && all.filter((o) => module(o) === mine).length === 1
       const called = alone ? mine : mine ? `${mine} ${name}` : name
       let free = called

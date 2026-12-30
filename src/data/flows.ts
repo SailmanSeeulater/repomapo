@@ -48,6 +48,9 @@ function enclosingType(index: Index, s: Sym): Sym | null {
 
 /** What sets a function off, read from its annotations and its name; null when the source does not say. */
 export function trigger(index: Index, s: Sym): { kind: EntryKind; label: string } | null {
+  // the reader saw it handed to a router, a timer or the like
+  if (s.on) return { kind: s.on[0] as EntryKind, label: s.on[1] }
+  if (!/\.(java|kt)$/.test(index.files[s.def.file].path)) return s.name === 'main' ? { kind: 'start', label: 'main' } : null
   const notes = annotationsOf(index, s)
   const spring = /@(Get|Post|Put|Delete|Patch|Request)Mapping\b(?:\s*\(([^)]*)\))?/.exec(notes)
   // with an address in it, it is Retrofit's: a request going out

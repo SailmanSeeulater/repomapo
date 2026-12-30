@@ -66,20 +66,34 @@ Kotlin files.
 Paste its link under "Map your own repo", or open it directly:
 
 ```
-/?repo=square/okhttp
+/?repo=honojs/hono
 /?repo=owner/name/tree/main/some/folder
 ```
 
-The browser reads the Java and Kotlin files from GitHub, finds the functions and works out
-which calls which. Nothing is built or run, and nothing goes to a server of ours. Tests are
-left out, and a repo with more than 1,500 files is shown in part. GitHub allows 60 lookups an
-hour for each visitor; a repo takes two, or one when it was open before and has not changed.
+The browser reads the repo's TypeScript, JavaScript, Python, Java and Kotlin from GitHub, finds
+the functions and works out which calls which. Nothing is built or run, and nothing goes to a
+server of ours. Tests, generated code and settings are left out, and so are examples and docs
+when there is other code. A repo with more than 1,500 files is shown in part. GitHub allows 60
+lookups an hour for each visitor; a repo takes two, or one when it was open before and has not
+changed.
 
-Links are worked out from the source alone: names, imports, types and inheritance. On Mordi's
-backend that finds 612 of the 613 calls in the exact index below, and none that it does not
-have (leaving out five files that index was out of date for).
-Code that leans on types the source does not spell out will do less well. Where a call can't
-be placed it is left out.
+Links are worked out from the source alone: names, imports, types and inheritance, and what is
+passed around where no types are written. Compared with an exact tool (scip-java, the TypeScript
+compiler, scip-python), "found" is how many of its links are on the map, and "right" is how many
+of the map's links it has too:
+
+| Repo | Language | Found | Right |
+| --- | --- | --- | --- |
+| Mordi's backend | Kotlin | 612 of 613 | 100% |
+| bulletproof-react | TypeScript, React | 294 of 294 | 99% |
+| hono | TypeScript | 1,043 of 1,051 | 98% |
+| express | JavaScript, no types | 36 of 38 | 78% |
+| flask | Python | 396 of 413 | 97% |
+| httpie | Python | 443 of 449 | 97% |
+| requests | Python, few types | 204 of 205 | 91% |
+
+Some of what is not counted as right is real: calls through functions that were passed in, or
+FastAPI's `Depends`, which those tools leave out. Where a call can't be placed it is left out.
 
 ## Index a repo
 
@@ -122,8 +136,10 @@ scripts/build-index.mjs   indexer runner and SCIP -> JSON converter (no dependen
 scripts/map-repo.mjs      maps a public GitHub repo to an index file, the way the site does
 sample/                   the small Kotlin project behind the sample index
 src/repo/                 a pasted GitHub link to an index, all in the browser: github.ts lists and
-                          fetches the files, read-java.ts and read-kotlin.ts say what is in each,
-                          link.ts works out what every name means, worker.ts runs them
+                          fetches the files, read-*.ts say what is in each, worker.ts runs it all.
+                          Java and Kotlin are linked by package (ir.ts, link.ts); TypeScript,
+                          JavaScript and Python by file (mod-ir.ts, find-mod.ts for imports,
+                          link-mod.ts, and lib-mod.ts for what libraries hand back)
 src/data/                 loading the index, lookup tables, and the call graph
                           (callGraph.ts: each usage belongs to the function it sits in)
                           and where work begins (flows.ts: routes, timers, listeners,
