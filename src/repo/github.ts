@@ -44,7 +44,14 @@ export interface Listing {
 }
 
 /** Something to tell the visitor, in words. */
-export class Told extends Error {}
+export class Told extends Error {
+  /** A token of their own, or a new one, would help. */
+  readonly token: boolean
+  constructor(why: string, token = false) {
+    super(why)
+    this.token = token
+  }
+}
 
 export const MOST = 1500
 const BIG = 400_000
@@ -73,9 +80,12 @@ async function ask(get: Fetch, url: string, accept: string, called: string): Pro
   }
   if (res.ok) return res
   if (res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') !== null && +res.headers.get('x-ratelimit-remaining')! === 0)) {
+    const of = Number(res.headers.get('x-ratelimit-limit')) || 60, own = of > 60
     const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000
-    throw new Told(`GitHub answers 60 lookups an hour for each visitor, and yours are used up. Try again ${reset ? 'after ' + new Date(reset).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'in an hour'}.`)
+    const when = `${reset ? 'after ' + new Date(reset).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'in an hour'}`
+    throw new Told(own ? `The ${of.toLocaleString('en')} lookups your token has each hour are used up. Try again ${when}.` : `GitHub answers ${of} lookups an hour for each visitor, and yours are used up. Try again ${when}, or add a GitHub token for 5,000.`, !own)
   }
+  if (res.status === 401) throw new Told('GitHub did not accept your token.', true)
   if (res.status === 409) throw new Told(`${called} is empty.`)
   if (res.status === 404 || res.status === 422) return null
   throw new Told(`GitHub answered with an error (${res.status}). Try again in a minute.`)
