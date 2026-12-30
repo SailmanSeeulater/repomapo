@@ -6,8 +6,9 @@ Five plain views come first. Each says what the code does in sentences made from
 names and routes, and shows a recorded run when there is one (see `runtime/README.md`):
 
 - **Map.** The first page. Each folder floats in space, as large as it has functions. The largest
-  has the most gravity; the second and third compete with it, so smaller folders drift between
-  them. Search for something the code does and its path is drawn from folder to folder, step by
+  has the most gravity; the second and third compete with it, so smaller folders lean one way and
+  then the other. Each always comes back to its own place, and folders that call each other most
+  have places side by side. The same code always gives the same map. Search for something the code does and its path is drawn from folder to folder, step by
   step. Zoom in or click a folder to see its functions. It holds still when the system asks for
   less motion, or with "Hold the map still" in the menu.
 - **List.** Everything the code does, line by line; pick a line to see its steps.
@@ -161,6 +162,7 @@ src/data/model.ts         what the plain views share: the things the code does, 
 src/views/                the plain views, one folder each, loaded when opened; links.ts keeps
                           the same thing open from one to the next
 src/views/map/sky.ts      the gravity that floats the map's folders
+src/views/map/places.ts   where each folder belongs, from what calls what
 src/space/                the board: layout.ts places folders, files and functions
                           (and one function's orbits), Space.tsx draws them on a canvas
 src/Palette.tsx           search: jump to a function, type, file or view

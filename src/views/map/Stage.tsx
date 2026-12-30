@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { Folder, Model, Part } from '../../data/model'
 import { SIDES } from '../../data/sides'
 import { ceiling, homes, N, nameFor, outline, road, tripLayout, type Box, type Pt, type Region, type Ring, type Size } from './geometry'
+import { arrange, placesOn } from './places'
 import { handed, Sky } from './sky'
 import type { Trip } from './trip'
 import { isAway, sideClass, type Pick } from '../SideKey'
@@ -70,9 +71,11 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
   const { x: lx, y: ly, w: lw, h: lh } = land
   /** How it all lies before anything has moved: which side of each other folders keep on a trip, and the size of their names. */
   const grounds = useMemo(() => model.folders.map((f) => ({ path: f.path, size: f.parts.length })), [model])
-  const start = useMemo(() => new Sky(grounds, { x: lx, y: ly, w: lw, h: lh }).regions(), [grounds, lx, ly, lw, lh])
+  const plot = useMemo(() => arrange(grounds, model.folders.flatMap((f) => [...f.to].map(([b, calls]) => ({ a: f.path, b, calls })))), [grounds, model])
+  const places = useMemo(() => placesOn(plot, { x: lx, y: ly, w: lw, h: lh }), [plot, lx, ly, lw, lh])
+  const start = useMemo(() => new Sky(grounds, { x: lx, y: ly, w: lw, h: lh }, undefined, places).regions(), [grounds, places, lx, ly, lw, lh])
   const lastSky = useRef<{ model: Model; sky: Sky } | null>(null)
-  const sky = useMemo(() => new Sky(grounds, { x: lx, y: ly, w: lw, h: lh }, lastSky.current?.model === model ? lastSky.current.sky : handed(model.index.source)), [model, grounds, lx, ly, lw, lh])
+  const sky = useMemo(() => new Sky(grounds, { x: lx, y: ly, w: lw, h: lh }, lastSky.current?.model === model ? lastSky.current.sky : undefined, places), [model, grounds, places, lx, ly, lw, lh])
   useEffect(() => void (lastSky.current = { model, sky }), [model, sky])
   const paths = useMemo(() => new Map(model.folders.flatMap((f) => f.parts.map((p) => [p.id, f.path] as const))), [model])
   /** How many things pass through a function: the busier ones get their name shown first. */
@@ -287,6 +290,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
   }, [plan, sky, focus])
 
   const had = useRef<Size | null>(null)
+  const landing = useRef(0)
   const last = useRef<typeof plan>(null)
   useLayoutEffect(() => {
     const same = had.current?.w === size.w && had.current?.h === size.h
@@ -297,8 +301,14 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
     if (!stay) setMoved(false)
     const cam = reveal(stay ? live.current!.cam : fit())
     if (!plan && !focus) setNear(false)
-    glide(scene(cam), same ? 300 : 0)
-  }, [plan, step, focus, fn, size, room, fit, reveal, scene, glide])
+    const to = scene(cam)
+    // fresh from being made: from where everything was to where it turned out to belong
+    const was = live.current ? null : handed(model.index.source)?.regions()
+    if (was) live.current = { ...to, rings: new Map([...to.rings].map(([id, r]) => [id, was.get(id)?.ring ?? r])), names: new Map([...to.names].map(([id, p]) => [id, was.get(id)?.mid ?? p])) }
+    if (was) landing.current = performance.now() + 1400
+    // nothing else happened meanwhile: it takes the time it was given
+    glide(to, Math.max(same ? 300 : 0, plan || focus ? 0 : landing.current - performance.now()))
+  }, [plan, step, focus, fn, size, room, fit, reveal, scene, glide, model])
   // ---------- afloat ----------
   useEffect(() => {
     if (!afloat) return
