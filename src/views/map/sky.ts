@@ -1,10 +1,12 @@
 import { N, type Box, type Pt, type Region } from './geometry'
+import { bySize, ground, radii, spread } from './places'
 
 /**
  * The map at rest: folders afloat, each a soft round body whose ground is its number of functions.
  * The three largest have gravity. The largest pulls hardest; the second and third come and go, so
- * whatever drifts between them changes hands. Bodies that meet press flat against each other and
- * never overlap.
+ * whatever is between them leans one way, then the other. Each has a place it belongs, and always
+ * comes back to: a map that keeps changing cannot be learned. Bodies that meet press flat against
+ * each other and never overlap.
  */
 export interface Body {
   path: string
@@ -17,6 +19,8 @@ export interface Body {
   y: number
   vx: number
   vy: number
+  /** Where it belongs, and the pull it feels there on average. Null while nobody knows yet what calls what. */
+  home: { x: number; y: number; px: number; py: number } | null
   /** Where it is being pulled, smoothed: it stretches that way a little. */
   tx: number
   ty: number
@@ -34,22 +38,25 @@ const PULL = 26
 /** Everything slowly goes around, or it would all end up in a heap. */
 const SWIRL = 7.5
 const DRAG = 0.55
-/** The part of the space that is covered. */
-const FILL = 0.47
+/** How hard its own place draws a body back, per pixel away. On a small screen everything stays closer to home. */
+const HOME = 0.36
+const USUAL = 620
 
 const STEP = 1 / 60
-/** The small ones still need room for their name. */
-const ground = (size: number) => Math.max(size, 9) ** 0.8
 const SIN = Float64Array.from({ length: N }, (_, i) => Math.sin(-Math.PI / 2 + (i / N) * 2 * Math.PI))
 const COS = Float64Array.from({ length: N }, (_, i) => Math.cos(-Math.PI / 2 + (i / N) * 2 * Math.PI))
 
 /** What an area needs to be drawn: its folder and how many functions it has. */
 export interface Ground { path: string; size: number }
 
-/** The sky of a map that was just being made, for the finished one to go on from. */
+/** The sky of a map that was just being made, for the finished one to go on from, once. */
 let made: { source: string; sky: Sky } | null = null
 export const hand = (source: string, sky: Sky) => void (made = { source, sky })
-export const handed = (source: string) => (made?.source === source ? made.sky : undefined)
+export function handed(source: string): Sky | null {
+  const was = made?.source === source ? made.sky : null
+  made = null
+  return was
+}
 
 export class Sky {
   /** Largest first. */
@@ -57,50 +64,62 @@ export class Sky {
   readonly land: Box
   time = 0
 
-  /** `was` keeps everything where it is, in proportion, when only the window changed. */
-  constructor(folders: Ground[], land: Box, was?: Sky) {
+  /**
+   * With `places`, everything belongs somewhere and floats around that. `was` keeps everything where
+   * it is, in proportion, when only the window changed.
+   */
+  constructor(folders: Ground[], land: Box, was?: Sky, places?: Map<string, Pt>) {
     this.land = land
-    const sorted = [...folders].sort((a, b) => b.size - a.size || (a.path < b.path ? -1 : 1))
+    const sorted = bySize(folders)
     const want = sorted.map((f) => ground(f.size))
-    const radius = this.radii(want)
-    const mid = { x: land.x + land.w / 2, y: land.y + land.h / 2 }
+    const radius = radii(want, land), first = spread(radius, land)
     this.bodies = sorted.map((f, i): Body => {
-      const r = radius[i]
-      // the largest in the middle, the next two to its sides, the rest around them
-      const turn = i * 2.399963 + (i % 2 ? 0 : 0.35)
-      const out = i === 0 ? 0 : i < 3 ? 0.56 : 0.62 + 0.3 * (i / sorted.length)
-      const at = i === 1 ? Math.PI * 0.94 : i === 2 ? -0.16 : turn
+      const r = radius[i], home = places?.get(f.path)
       const old = was?.bodies.find((b) => b.path === f.path)
+      const w = was ? land.w / was.land.w : 1, h = was ? land.h / was.land.h : 1
+      const at = !old ? (home ?? first[i])
+        : home ? { x: home.x + (old.home ? (old.x - old.home.x) * w : 0), y: home.y + (old.home ? (old.y - old.home.y) * h : 0) }
+        : { x: land.x + (old.x - was!.land.x) * w, y: land.y + (old.y - was!.land.y) * h }
       return {
         path: f.path,
         r,
         goal: r,
         mass: want[i] / want[0],
-        x: old ? land.x + ((old.x - was!.land.x) / was!.land.w) * land.w : mid.x + Math.cos(at) * out * (land.w / 2 - r),
-        y: old ? land.y + ((old.y - was!.land.y) / was!.land.h) * land.h : mid.y + Math.sin(at) * out * (land.h / 2 - r),
+        x: at.x,
+        y: at.y,
         vx: old?.vx ?? 0,
         vy: old?.vy ?? 0,
+        home: home ? { ...home, px: 0, py: 0 } : null,
         tx: 0,
         ty: 0,
         puff: 1,
         region: { path: f.path, ring: new Float64Array(N * 2), mid: { x: 0, y: 0 }, box: { x: 0, y: 0, w: 0, h: 0 } },
       }
     })
+    if (places) this.balance()
     this.time = was?.time ?? 0
     // let go of overlaps before anybody looks
-    this.step(was ? 1 : 12)
+    this.step(was ? 1 : places ? 0.5 : 12)
   }
 
-  private radii(want: number[]): number[] {
-    const { land } = this, all = want.reduce((a, b) => a + b, 0), most = Math.min(land.w, land.h) * 0.34
-    return want.map((w) => Math.min(most, Math.sqrt((w / all) * FILL * land.w * land.h / Math.PI)))
+  /** What gravity does to each body in its own place, so that it only leans when that changes. */
+  private balance() {
+    const at = this.bodies.map((b) => ({ x: b.x, y: b.y }))
+    for (const b of this.bodies) if (b.home) [b.x, b.y] = [b.home.x, b.home.y]
+    this.bodies.forEach((b, i) => {
+      if (!b.home) return
+      const p = this.pull(b.home, i, (n) => this.bodies[n].mass)
+      b.home.px = p.x
+      b.home.py = p.y
+    })
+    this.bodies.forEach((b, i) => ([b.x, b.y] = [at[i].x, at[i].y]))
   }
 
   /** New sizes, which each body then grows or shrinks to (or takes at once). */
   aim(sizes: Map<string, number>, now = false) {
     const was = this.bodies[0]
     this.bodies = [...this.bodies].sort((a, b) => sizes.get(b.path)! - sizes.get(a.path)! || (a.path < b.path ? -1 : 1))
-    const want = this.bodies.map((b) => ground(sizes.get(b.path)!)), radius = this.radii(want)
+    const want = this.bodies.map((b) => ground(sizes.get(b.path)!)), radius = radii(want, this.land)
     this.bodies.forEach((b, i) => {
       b.goal = radius[i]
       b.mass = want[i] / want[0]
@@ -117,11 +136,11 @@ export class Sky {
   }
 
   /** The pull at a place, in pixels per second squared, on everybody but `self`. */
-  pull(at: Pt, self = -1): Pt {
+  pull(at: Pt, self = -1, gravity = (n: number) => this.gravity(n)): Pt {
     const out = { x: 0, y: 0 }
     const unit = this.bodies[0].r * 2
-    for (let n = 0; n < PULLERS; n++) {
-      const g = n === self ? 0 : this.gravity(n)
+    for (let n = 0; n < Math.min(PULLERS, this.bodies.length); n++) {
+      const g = n === self ? 0 : gravity(n)
       if (!g) continue
       const dx = this.bodies[n].x - at.x, dy = this.bodies[n].y - at.y
       const d = Math.hypot(dx, dy) || 1
@@ -143,6 +162,7 @@ export class Sky {
     const { bodies, land } = this
     this.time += dt
     const mx = land.x + land.w / 2, my = land.y + land.h / 2
+    const back = HOME * Math.max(1, USUAL / Math.min(land.w, land.h))
     const force = bodies.map((b, i) => {
       const p = this.pull(b, i)
       const ease = Math.min(1, dt * 0.8)
@@ -155,10 +175,14 @@ export class Sky {
       p.y += ux * SWIRL * far
       // a little weather of its own, never quite repeating
       const s = 0.6 + i * 1.7
-      p.x += 2.6 * Math.sin(this.time * 0.31 + s * 3) + 1.6 * Math.sin(this.time * 0.173 + s * 5)
-      p.y += 2.6 * Math.sin(this.time * 0.27 + s * 4) + 1.6 * Math.sin(this.time * 0.149 + s * 2)
-      // the largest belongs in the middle; the others may tug it about
-      if (i === 0) {
+      const wind = b.home ? 4.2 : 2.6
+      p.x += wind * Math.sin(this.time * 0.31 + s * 3) + 1.6 * Math.sin(this.time * 0.173 + s * 5)
+      p.y += wind * Math.sin(this.time * 0.27 + s * 4) + 1.6 * Math.sin(this.time * 0.149 + s * 2)
+      if (b.home) {
+        p.x += (b.home.x - b.x) * back - b.home.px
+        p.y += (b.home.y - b.y) * back - b.home.py
+      } else if (i === 0) {
+        // the largest belongs in the middle; the others may tug it about
         p.x -= (b.x - mx) * 0.16
         p.y -= (b.y - my) * 0.16
       }

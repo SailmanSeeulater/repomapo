@@ -2,10 +2,10 @@ export interface Pt { x: number; y: number }
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Size { w: number; h: number }
 
-/** Where the map may lie at rest: under the search field and the line below it, above the menu. */
+/** Where the map may lie at rest: under the search field and the line below it, above the menu and the key. */
 export const landOf = (w: number, h: number): Box => {
   const top = w >= 560 ? 144 : 208
-  return { x: 20, y: top, w: w - 40, h: Math.max(420, h - top - (w >= 940 ? 20 : 54)) }
+  return { x: 20, y: top, w: w - 40, h: Math.max(420, h - top - 54) }
 }
 
 /** How big an area's name is, and how wide it may run, so that it stays on its ground. */

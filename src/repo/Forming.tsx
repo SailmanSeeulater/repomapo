@@ -12,7 +12,7 @@ const n = (x: number) => x.toLocaleString('en')
 /**
  * The map while it is being made. The folders are known at once, so they are there from the start;
  * each fills in as its files arrive and grows to the size of what is found in them. The real map
- * then takes over with everything where it was.
+ * then takes over: it knows what calls what, and moves each to where it belongs.
  */
 export function Forming({ repo, source, progress, error, needsToken, onRepo }: { repo: string; source: string; progress: Progress | null; error: string | null; needsToken: boolean; onRepo(key: string): void }) {
   const [size, setSize] = useState({ w: innerWidth, h: innerHeight })
