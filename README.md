@@ -75,7 +75,10 @@ the functions and works out which calls which. Nothing is built or run, and noth
 server of ours. Tests, generated code and settings are left out, and so are examples and docs
 when there is other code. A repo with more than 1,500 files is shown in part. GitHub allows 60
 lookups an hour for each visitor; a repo takes two, or one when it was open before and has not
-changed.
+changed. "Add a token" under the field raises that to 5,000 with a
+[fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new), which needs no
+permissions. It is kept in the browser's local storage and sent only to `api.github.com`. Private
+repos can't be mapped, with or without one.
 
 Links are worked out from the source alone: names, imports, types and inheritance, and what is
 passed around where no types are written. Compared with an exact tool (scip-java, the TypeScript

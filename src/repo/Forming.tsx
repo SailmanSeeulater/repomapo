@@ -14,7 +14,7 @@ const n = (x: number) => x.toLocaleString('en')
  * each fills in as its files arrive and grows to the size of what is found in them. The real map
  * then takes over with everything where it was.
  */
-export function Forming({ repo, source, progress, error, onRepo }: { repo: string; source: string; progress: Progress | null; error: string | null; onRepo(key: string): void }) {
+export function Forming({ repo, source, progress, error, needsToken, onRepo }: { repo: string; source: string; progress: Progress | null; error: string | null; needsToken: boolean; onRepo(key: string): void }) {
   const [size, setSize] = useState({ w: innerWidth, h: innerHeight })
   useEffect(() => {
     const read = () => setSize({ w: innerWidth, h: innerHeight })
@@ -85,7 +85,7 @@ export function Forming({ repo, source, progress, error, onRepo }: { repo: strin
         {error ? (
           <div className="failed">
             <p role="alert">{error}</p>
-            <Paste key={repo} first={`github.com/${repo}`} onRepo={onRepo} />
+            <Paste key={repo} first={`github.com/${repo}`} needsToken={needsToken} onRepo={onRepo} />
           </div>
         ) : (
           <>

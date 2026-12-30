@@ -1,6 +1,7 @@
 import { buildIndex } from '../data/index'
 import type { Index } from '../types'
-import type { Listing } from './github'
+import { Told, type Listing } from './github'
+import { savedToken } from './token'
 import type { Said } from './worker'
 
 export interface Progress {
@@ -24,14 +25,14 @@ export function openRepo(repo: string, on: (p: Progress) => void): { index: Prom
         on(progress!)
       } else if (data.is === 'failed') {
         worker.terminate()
-        reject(new Error(data.why))
+        reject(new Told(data.why, data.token))
       } else if (data.is === 'over') worker.terminate()
       else {
         resolve(buildIndex(data.raw, `https://github.com/${repo}`))
       }
     }
     worker.onerror = () => reject(new Error('The part that reads repos did not start. Reload the page to try again.'))
-    worker.postMessage(repo)
+    worker.postMessage({ repo, token: savedToken() })
   })
   return { index, stop: () => worker.terminate() }
 }

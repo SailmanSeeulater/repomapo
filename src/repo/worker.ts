@@ -8,13 +8,14 @@ import typescript from 'tree-sitter-typescript/tree-sitter-typescript.wasm?url'
 import type { RawIndex } from '../types'
 import { list, parseRepo, readAll, repoKey, resolve, Told, type Listing } from './github'
 import type { Setting } from './find-mod'
+import { withToken } from './token'
 import { grammarOf, Reader, VERSION, type Grammar } from './reader'
 
 export type Said =
   | { is: 'listed'; listing: Listing }
   | { is: 'read'; path: string; functions: number }
   | { is: 'done'; raw: RawIndex }
-  | { is: 'failed'; why: string }
+  | { is: 'failed'; why: string; token: boolean }
   /** Nothing more to come: the map is put away for next time. */
   | { is: 'over' }
 
@@ -59,10 +60,10 @@ async function keep(key: string, commit: string, raw: RawIndex) {
   }
 }
 
-async function open(text: string) {
+async function open(text: string, token: string | null) {
   const ref = parseRepo(text)
   if (!ref) throw new Told('That is not a link to a GitHub repo. It looks like github.com/owner/name.')
-  const get: typeof fetch = (url, init) => fetch(url, init)
+  const get = withToken((url, init) => fetch(url, init), token)
   const key = repoKey(ref)
   const { commit, folder } = await resolve(ref, get)
   const had = await kept(key, commit)
@@ -92,7 +93,7 @@ async function open(text: string) {
   })
   await Promise.all(work)
   await set
-  if (lost === listing.paths.length) throw new Told('GitHub listed the files but would not hand them over. Try again in a minute.')
+  if (lost === listing.paths.length) throw new Told(token ? `GitHub listed the files of ${ref.owner}/${ref.name} but would not hand them over. If it is private, it can't be mapped, even with a token.` : 'GitHub listed the files but would not hand them over. Try again in a minute.')
   const { index } = (await ready).finish({
     repo: ref.name,
     from: { url: `https://github.com/${ref.owner}/${ref.name}`, commit, path: folder || undefined },
@@ -104,6 +105,6 @@ async function open(text: string) {
   say({ is: 'over' })
 }
 
-onmessage = (e: MessageEvent<string>) => {
-  open(e.data).catch((err) => say({ is: 'failed', why: err instanceof Told ? err.message : 'This repo could not be read. Reload the page to try again.' }))
+onmessage = (e: MessageEvent<{ repo: string; token: string | null }>) => {
+  open(e.data.repo, e.data.token).catch((err) => say({ is: 'failed', why: err instanceof Told ? err.message : 'This repo could not be read. Reload the page to try again.', token: err instanceof Told && err.token }))
 }

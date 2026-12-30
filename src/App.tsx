@@ -10,6 +10,7 @@ import { useTheme } from './theme'
 import { ThreadView, type ThreadsLink } from './threads/ThreadView'
 import { modelOf, type Model } from './data/model'
 import { Forming } from './repo/Forming'
+import { Told } from './repo/github'
 import { openRepo, type Progress } from './repo/open'
 import { OpenRepo } from './repo/Paste'
 import type { Index, Sym } from './types'
@@ -24,6 +25,8 @@ export default function App() {
   const [link, setLink] = useState<Link>(() => readLink(location.search))
   const [index, setIndex] = useState<Index | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** GitHub stopped for want of a token. */
+  const [needsToken, setNeedsToken] = useState(false)
   /** An index picked from disk replaces whatever the link names until the page is reloaded. */
   const [picked, setPicked] = useState<Index | null>(null)
   /** What the thread view last showed, so the tab comes back to the same panes. */
@@ -53,11 +56,16 @@ export default function App() {
     let stale = false
     setIndex(null)
     setError(null)
+    setNeedsToken(false)
     setProgress(null)
     const opened = link.repo ? openRepo(link.repo, (p) => !stale && setProgress(p)) : null
     ;(opened?.index ?? loadIndex(link.data)).then(
       (i) => !stale && setIndex(i),
-      (e) => !stale && setError(String(e?.message ?? e)),
+      (e) => {
+        if (stale) return
+        setError(String(e?.message ?? e))
+        setNeedsToken(e instanceof Told && e.token)
+      },
     )
     return () => {
       stale = true
@@ -222,7 +230,7 @@ export default function App() {
   if (link.repo && !(shown && (!plain || model?.index === shown)))
     return (
       <NavContext.Provider value={nav}>
-        <Forming key={link.repo} repo={link.repo} source={`https://github.com/${link.repo}`} progress={progress} error={shown ? null : error} onRepo={toRepo} />
+        <Forming key={link.repo} repo={link.repo} source={`https://github.com/${link.repo}`} progress={progress} error={shown ? null : error} needsToken={needsToken} onRepo={toRepo} />
         {extras}
       </NavContext.Provider>
     )

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { parseRepo, repoKey } from './github'
+import { TokenField } from './TokenField'
 
 /** The field a GitHub link goes in, with a couple of repos to try. */
-export function Paste({ first = '', onRepo, focus = false }: { first?: string; onRepo(key: string): void; focus?: boolean }) {
+export function Paste({ first = '', onRepo, focus = false, needsToken = false }: { first?: string; onRepo(key: string): void; focus?: boolean; /** The repo in the field waits for a token. */ needsToken?: boolean }) {
   const [text, setText] = useState(first)
   const [wrong, setWrong] = useState(false)
   const field = useRef<HTMLInputElement>(null)
@@ -15,33 +16,36 @@ export function Paste({ first = '', onRepo, focus = false }: { first?: string; o
     onRepo(repoKey(ref))
   }
   return (
-    <form
-      className="paste"
-      onSubmit={(e) => {
-        e.preventDefault()
-        open(text)
-      }}
-    >
-      <div>
-        <input ref={field} value={text} onChange={(e) => (setText(e.target.value), setWrong(false))} aria-label="Link to a GitHub repo" aria-invalid={wrong || undefined} aria-describedby="paste-note" placeholder="github.com/owner/name" spellCheck={false} autoCapitalize="none" autoComplete="off" inputMode="url" />
-        <button type="submit">Map it</button>
-      </div>
-      <p id="paste-note" role={wrong ? 'alert' : undefined} className={wrong ? 'wrong' : undefined}>
-        {wrong ? 'That is not a link to a GitHub repo. It looks like github.com/owner/name.' : 'Any public repo in TypeScript, JavaScript, Python, Java or Kotlin. Your browser reads it straight from GitHub; nothing is run or sent anywhere else.'}
-      </p>
-      <p>
-        Or try{' '}
-        {['honojs/hono', 'pallets/flask', 'spring-projects/spring-petclinic'].map((r, i, all) => (
-          <span key={r}>
-            {i > 0 && (i === all.length - 1 ? ' or ' : ', ')}
-            <button type="button" onClick={() => open(r)}>
-              {r.split('/')[1]}
-            </button>
-          </span>
-        ))}
-        .
-      </p>
-    </form>
+    <div className="pasting">
+      <form
+        className="paste"
+        onSubmit={(e) => {
+          e.preventDefault()
+          open(text)
+        }}
+      >
+        <div>
+          <input ref={field} value={text} onChange={(e) => (setText(e.target.value), setWrong(false))} aria-label="Link to a GitHub repo" aria-invalid={wrong || undefined} aria-describedby="paste-note" placeholder="github.com/owner/name" spellCheck={false} autoCapitalize="none" autoComplete="off" inputMode="url" />
+          <button type="submit">Map it</button>
+        </div>
+        <p id="paste-note" role={wrong ? 'alert' : undefined} className={wrong ? 'wrong' : undefined}>
+          {wrong ? 'That is not a link to a GitHub repo. It looks like github.com/owner/name.' : 'Any public repo in TypeScript, JavaScript, Python, Java or Kotlin. Your browser reads it straight from GitHub; nothing is run or sent anywhere else.'}
+        </p>
+        <p>
+          Or try{' '}
+          {['honojs/hono', 'pallets/flask', 'spring-projects/spring-petclinic'].map((r, i, all) => (
+            <span key={r}>
+              {i > 0 && (i === all.length - 1 ? ' or ' : ', ')}
+              <button type="button" onClick={() => open(r)}>
+                {r.split('/')[1]}
+              </button>
+            </span>
+          ))}
+          .
+        </p>
+      </form>
+      <TokenField needed={needsToken} onChange={needsToken ? () => open(text) : undefined} />
+    </div>
   )
 }
 
