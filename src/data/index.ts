@@ -35,7 +35,7 @@ function settled(def: Pos, name: string, lines: string[] | undefined): Pos {
 /** Turns the JSON into the lookup tables the views need. Occurrences that no longer fit the source are dropped. */
 export function buildIndex(raw: RawIndex, source: string): Index {
   const files = raw.files
-  const syms: Sym[] = raw.symbols.map((s, i) => ({ id: 's' + i, scip: s.id, name: s.name || s.id, kind: s.kind || 'symbol', def: settled(s.def, s.name ?? '', files[s.def.file]?.lines), body: s.body, refs: s.refs, impl: s.impl }))
+  const syms: Sym[] = raw.symbols.map((s, i) => ({ id: 's' + i, scip: s.id, name: s.name || s.id, kind: s.kind || 'symbol', def: settled(s.def, s.name ?? '', files[s.def.file]?.lines), body: s.body, refs: s.refs, impl: s.impl, on: s.on }))
   const occ: Map<number, Occ[]>[] = files.map(() => new Map())
   const defsIn: Sym[][] = files.map(() => [])
   const fits = (o: Pos) => {
@@ -111,7 +111,9 @@ export async function indexFromFile(file: File): Promise<Index> {
 
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 export const dirName = (path: string) => (path.lastIndexOf('/') < 0 ? '' : path.slice(0, path.lastIndexOf('/')))
-export const isTestPath = (path: string) => /(^|\/)(test|tests|androidTest)\//.test(path)
+/** By its folder, or by what test runners look for in a file's name. */
+export const isTestPath = (path: string) =>
+  /(^|\/)(test|[\w-]*tests|integration[-_]test|androidTest|\w*Test|testFixtures|__tests\w*__|__mocks__|__fixtures__|fixtures|e2e|cypress|playwright)\/|\.(test|spec|e2e|cy|stories|bench)\.[mc]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|conftest|tests?)\.py$/.test(path)
 
 /** A file by its full path or by the end of it ("model/User.java"). -1 when none matches. */
 export function findFile(index: Index, path: string): number {

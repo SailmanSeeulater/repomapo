@@ -1,19 +1,19 @@
 import { useMemo, type MouseEvent } from 'react'
-import { esc, highlight } from '../threads/highlight'
+import { esc, highlight, tongueOf } from '../threads/highlight'
 import type { Index } from '../types'
 
 /** One line of source as HTML: keywords coloured, every indexed name wrapped so it can be clicked. */
 export function lineHtml(index: Index, file: number, line: number, mark: (sym: string, role: 'def' | 'ref') => string): string {
-  const text = index.files[file].lines[line - 1] ?? ''
+  const text = index.files[file].lines[line - 1] ?? '', tongue = tongueOf(index.files[file].path)
   let html = ''
   let p = 0
   for (const o of index.occ[file].get(line) ?? []) {
     if (o.start < p) continue
-    html += highlight(text.slice(p, o.start))
+    html += highlight(text.slice(p, o.start), tongue)
     html += `<span class="sym ${mark(o.sym, o.role)}" data-sym="${o.sym}">${esc(text.slice(o.start, o.end))}</span>`
     p = o.end
   }
-  return html + highlight(text.slice(p))
+  return html + highlight(text.slice(p), tongue)
 }
 
 /**

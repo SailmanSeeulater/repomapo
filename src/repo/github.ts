@@ -37,6 +37,8 @@ export interface Listing {
   folder: string
   /** The files to read. */
   paths: string[]
+  /** The tsconfig.json and package.json files that say where its imports lead. */
+  settings: string[]
   /** How many files of code there are; more than `paths` when the repo is too big. */
   of: number
 }
@@ -46,12 +48,19 @@ export class Told extends Error {}
 
 export const MOST = 1500
 const BIG = 400_000
-const CODE = /\.(java|kt)$/
-/** Build output and copies of other people's code, and tests; the first kind only outside the source folders, where a package may well be called "build". */
-const AWAY = /(^|\/)(node_modules|build|target|out|dist|vendor|third_party|\.[^/]+)\//
-const NOT = /(^|\/)(generated|generated-sources)\/|(^|\/)(package|module)-info\.java$|(^|\/)(\w*Test|test|testFixtures|it)\/(java|kotlin|resources)\//
-const wanted = (p: string) => CODE.test(p) && !NOT.test(p) && !AWAY.test(p.split(/(?:^|\/)src\//)[0] + '/') && !isTestPath(p)
-const LANGS: [string, RegExp][] = [['TypeScript', /\.tsx?$/], ['JavaScript', /\.[mc]?jsx?$/], ['Python', /\.py$/], ['Go', /\.go$/], ['Rust', /\.rs$/], ['C#', /\.cs$/], ['Ruby', /\.rb$/], ['PHP', /\.php$/], ['Swift', /\.swift$/], ['C or C++', /\.(c|cc|cpp|h|hpp)$/], ['Scala', /\.scala$/], ['Dart', /\.dart$/]]
+/** Languages that can call each other are one kind. */
+const KINDS = [/\.(java|kt)$/, /\.[mc]?[jt]sx?$/, /\.py$/]
+const JS = KINDS[1]
+const READABLE = 'Java, Kotlin, TypeScript, JavaScript and Python'
+/** Build output and copies of other people's code; only outside the source folders, where a package may well be called "build". */
+const AWAY = /(^|\/)(node_modules|bower_components|site-packages|venv|__pycache__|coverage|build|target|out|dist|vendor|third_party|\.[^/]+)\//
+/** Written by a tool, or there to set one up. */
+const NOT = /(^|\/)(generated|generated-sources|__generated__|migrations|alembic)\/|(^|\/)it\/(java|kotlin)\/|(^|\/)(package|module)-info\.java$|\.d\.[mc]?ts$|[.-]min\.[mc]?js$|\.(config|conf|setup|gen|generated)\.[mc]?[jt]sx?$|_pb2(_grpc)?\.py$|(^|\/)setup\.py$/
+/** About the code, not the code: left out while there is something else. */
+const ASIDE = /(^|\/)(examples?|samples?|demos?|docs?|website|bench(marks?)?|perf[\w-]*|playgrounds?)\/|(^|\/)(public|static)\/.*\.js$/i
+const outside = (p: string) => p.split(/(?:^|\/)src\//)[0] + (/(?:^|\/)src\//.test(p) ? '/' : '')
+const wanted = (p: string) => KINDS.some((k) => k.test(p)) && !NOT.test(p) && !AWAY.test(outside(p))
+const LANGS: [string, RegExp][] = [['Go', /\.go$/], ['Rust', /\.rs$/], ['C#', /\.cs$/], ['Ruby', /\.rb$/], ['PHP', /\.php$/], ['Swift', /\.swift$/], ['C or C++', /\.(c|cc|cpp|h|hpp)$/], ['Scala', /\.scala$/], ['Dart', /\.dart$/], ['Vue', /\.vue$/], ['Svelte', /\.svelte$/], ['Lua', /\.lua$/], ['Elixir', /\.exs?$/], ['shell scripts', /\.sh$/]]
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -90,25 +99,49 @@ export async function list(ref: RepoRef, commit: string, folder: string, get: Fe
   if (!res) throw new Told(`The files of ${called} could not be listed.`)
   const body = (await res.json()) as { tree: { path: string; type: string; size?: number }[] }
   const all = body.tree.filter((f) => f.type === 'blob' && (!folder || f.path.startsWith(folder + '/')))
-  const code = all.filter((f) => wanted(f.path) && (f.size ?? 0) < BIG).map((f) => f.path)
+  // what a folder is called matters from the one asked for down
+  const under = (p: string) => (folder ? p.slice(folder.length + 1) : p)
+  let code = all.filter((f) => wanted(under(f.path)) && !isTestPath(f.path) && (f.size ?? 0) < BIG).map((f) => f.path)
+  const main = code.filter((p) => !ASIDE.test(outside(under(p))))
+  if (main.length) code = main
+  // a few scripts in another language are not what the repo is
+  const some = KINDS.filter((k) => code.filter((p) => k.test(p)).length >= code.length * 0.05)
+  code = code.filter((p) => some.some((k) => k.test(p)))
   if (!code.length) {
     if (folder && !all.length) throw new Told(`There is no folder called ${folder} in ${called}.`)
     const [most] = LANGS.map(([n, re]) => [n, all.filter((f) => re.test(f.path)).length] as const).filter((x) => x[1]).sort((a, b) => b[1] - a[1])
-    throw new Told(`${called} ${folder ? 'has no Java or Kotlin code in that folder' : 'has no Java or Kotlin code'}${most ? `, it is mostly ${most[0]}` : ''}. Only Java and Kotlin can be read so far.`)
+    throw new Told(`${called} has no code ${folder ? 'in that folder ' : ''}that can be mapped yet${most ? `: it is mostly ${most[0]}` : ''}. ${READABLE} can.`)
   }
-  return { owner: ref.owner, name: ref.name, commit, folder, paths: pick(code, MOST), of: code.length }
+  const paths = pick(code, MOST)
+  return { owner: ref.owner, name: ref.name, commit, folder, paths, settings: settingsFor(paths, body.tree.map((f) => f.path)), of: code.length }
 }
 
+/** The settings files in the folders above the scripts, those nearest the top first. */
+function settingsFor(paths: string[], all: string[]): string[] {
+  const above = new Set<string>()
+  for (const p of paths) if (JS.test(p)) for (let d = p; d; ) above.add((d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : ''))
+  const depth = (p: string) => p.split('/').length
+  return all.filter((p) => /(^|\/)(package|jsconfig|tsconfig[\w.-]*)\.json$/.test(p) && above.has(p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')).sort((a, b) => depth(a) - depth(b)).slice(0, 60)
+}
+
+/** Folders of nothing but descriptions of data: a client library can have thousands of files of them. */
+const TYPES = /(^|\/)(types?|typings|schemas?)(\/|$)/
 /** When there are too many: whole modules, the biggest that fit first, so what is shown hangs together. */
 export function pick(paths: string[], most: number): string[] {
   if (paths.length <= most) return paths
   const module = (p: string) => (/^(.*?)\/?src\//.exec(p)?.[1] ?? p.split('/')[0]) || '.'
-  const by = new Map<string, string[]>()
-  for (const p of paths) (by.get(module(p)) ?? by.set(module(p), []).get(module(p))!).push(p)
-  const out: string[] = []
-  for (const list of [...by.values()].sort((a, b) => b.length - a.length)) if (out.length + list.length <= most) out.push(...list)
-  // one module with everything in it: its files in order, up to the limit
-  return out.length >= most / 3 ? out : paths.slice(0, most)
+  // the folders inside each module instead, and those inside them, until enough of it fits
+  const at = (p: string, deeper: number) => (deeper ? p.split('/').slice(0, -1).slice(0, deeper + 1).join('/') : module(p))
+  let best: string[] = []
+  for (let deeper = 0; deeper < 6 && best.length < most * 0.6; deeper++) {
+    const by = new Map<string, string[]>()
+    for (const p of paths) (by.get(at(p, deeper)) ?? by.set(at(p, deeper), []).get(at(p, deeper))!).push(p)
+    const out: string[] = []
+    for (const [, list] of [...by].sort(([a, x], [b, y]) => Number(TYPES.test(a)) - Number(TYPES.test(b)) || y.length - x.length)) if (out.length + list.length <= most) out.push(...list)
+    if (out.length > best.length) best = out
+  }
+  // one folder with everything in it: its files in order, up to the limit
+  return best.length >= most / 3 ? best : paths.slice(0, most)
 }
 
 /** Reads every file, a dozen or so at a time. Answers how many could not be read. */

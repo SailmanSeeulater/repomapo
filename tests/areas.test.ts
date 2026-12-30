@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { areasOf, MOST, namesOf } from '../src/data/areas'
+import { areaFinder, areasOf, MOST, namesOf } from '../src/data/areas'
 
 const many = (dir: string, n: number) => Array.from({ length: n }, (_, i) => `${dir}/F${i}.java`)
 
@@ -24,5 +24,14 @@ describe('the areas of a map', () => {
     expect([...namesOf(['core/src/main/java/x/http', 'testing/src/main/java/x/http', 'core/src/main/java/x/ws']).values()]).toEqual(['core http', 'testing', 'ws'])
     expect([...namesOf(['lib/src/main/kotlin/p', 'lib/src/jvmMain/kotlin/p']).values()]).toHaveLength(2)
     expect(new Set(namesOf(['a/x', 'b/x', 'a/b/x', '.']).values()).size).toBe(4)
+  })
+  it('gives each file its own area when one folder has nearly all of them', () => {
+    const { of, all } = areaFinder(['lib/__init__.py', 'lib/api.py', 'lib/models.py', 'lib/utils.py', 'setup/x.py'])
+    expect([...namesOf(all).values()]).toEqual(['lib', 'api', 'models', 'utils', 'setup'])
+    expect(of('lib/api.py')).toBe('lib/api.py')
+    expect(areaFinder([...many('a', 60), ...many('b', 2)]).all).toEqual(new Set(['a', 'b']))
+  })
+  it('leaves the brackets of a site’s folders out of names', () => {
+    expect([...namesOf(['app/(shop)', 'app/cart/[id]', 'app/(shop)/list']).values()]).toEqual(['shop', 'cart', 'list'])
   })
 })

@@ -1,7 +1,7 @@
 // What the plain views (src/views) share: an index and the runs recorded for it, as things the app
 // does, each with its steps. Every number and every order comes from the data. The sentences are
 // derived from function names and addresses by rule (sentence(), below).
-import { areasOf, namesOf } from './areas'
+import { areaFinder, namesOf } from './areas'
 import { calls, isType, qualifiedName } from './callGraph'
 import { entryPoints, flowFrom, type EntryKind } from './flows'
 import { baseName, dirName, isTestPath } from './index'
@@ -99,13 +99,13 @@ export interface Model {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-const words = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/[-_]/g, ' ').toLowerCase().split(' ').filter(Boolean)
+const words = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').replace(/[-_.]/g, ' ').toLowerCase().split(' ').filter(Boolean)
 const one = (w: string) => (/ies$/.test(w) ? w.slice(0, -3) + 'y' : /ss$|us$|is$/.test(w) ? w : w.replace(/s$/, ''))
 const ROLE = /(Controller|Service|Repository|Scheduler|Notifier|Handler|Impl|Config|Client|Util|Utils|Store|Composer|Filter|Entity|Mapper)$/
 const VERB: Record<string, string> = { get: 'load', fetch: 'load', list: 'list', config: 'load', log: 'log', login: 'log in', logout: 'log out', forgot: 'send a password reset', exists: 'check', require: 'check', is: 'check', has: 'check', to: 'turn into', of: 'build', tick: 'send due', handle: 'handle' }
-const VERBISH = new Set('get fetch list find load create add save update change set delete remove clear register login logout refresh forgot reset sync connect disconnect import export generate archive restore accept preview revoke subscribe unsubscribe test record log post leave snapshot tick send check require validate verify issue publish notify count exists is has build make parse render read write apply normalize hash encode decode encrypt decrypt sign handle compose do on mark touch purge expire evict put push pull run start stop init resolve ensure assert deliver enqueue schedule cancel to of process show display search insert compute calculate execute convert submit select open close move replace merge launch print authenticate copy enable disable toggle'.split(' '))
+const VERBISH = new Set('get fetch list find load create add save update change set delete remove clear register login logout refresh forgot reset sync connect disconnect import export generate archive restore accept preview revoke subscribe unsubscribe test record log post leave snapshot tick send check require validate verify issue publish notify count exists is has build make parse render read write apply normalize hash encode decode encrypt decrypt sign handle compose do on mark touch purge expire evict put push pull run start stop init resolve ensure assert deliver enqueue schedule cancel to of process show display search insert compute calculate execute convert submit select open close move replace merge launch print authenticate call copy enable disable toggle recover resend upload download invite join follow unfollow favorite unfavorite confirm complete edit destroy dispatch emit watch poll listen approve reject retry setup'.split(' '))
 const GENERIC = new Set(['config', 'stats', 'limit', 'preferences', 'week', 'places', 'reminder'])
-const BY_METHOD: Record<string, string> = { GET: 'load', POST: 'send', PUT: 'update', PATCH: 'update', DELETE: 'delete' }
+const BY_METHOD: Record<string, string> = { GET: 'load', POST: 'send', PUT: 'update', PATCH: 'update', DELETE: 'delete', ANY: 'open' }
 
 /** A function's name as a short sentence, with the noun taken from its class when the name leaves it out. */
 export function sentence(index: Index, s: Sym, method: string | null = null, path: string | null = null): string {
@@ -115,17 +115,19 @@ export function sentence(index: Index, s: Sym, method: string | null = null, pat
     return 'Start ' + (of.join(' ') === 'main' ? 'the program' : of.join(' '))
   }
   if (s.kind === 'constructor') return 'Build ' + words(qualifiedName(index, s).split('.')[0]).join(' ')
-  const w = words(s.name)
+  // a handler with no name of its own goes by its route: "get /users"
+  const w = words(/\s\//.test(s.name) || (method && s.name === method) ? '' : s.name)
   let owner = index.graph.parent.get(s.id)
   while (owner && !isType(owner)) owner = index.graph.parent.get(owner.id)
   let noun = words((owner?.name ?? '').replace(ROLE, '')).join(' ')
   // a request is about what its address names: the last word of it that is not the function's own
-  const segs = (path ?? '').split('/').filter((x) => x && x !== 'api' && !x.startsWith('{'))
+  const segs = named(path)
   const seg = segs.filter((x) => x !== s.name && x !== 'membership').at(-1)
   if (seg) noun = words(seg).map((x, i, all) => (i === all.length - 1 && w[0] !== 'list' ? one(x) : x)).join(' ')
   let verb = w[0]
   let rest = w.slice(1)
-  if (!VERBISH.has(verb)) {
+  if (!verb && !noun) return `${cap(VERB[BY_METHOD[method ?? '']] ?? BY_METHOD[method ?? ''] ?? 'run')} ${path === '/' || !path ? 'the front page' : path}`
+  if (!verb || !VERBISH.has(verb)) {
     if (!method) return cap(w.length === 1 && noun ? `${noun}: ${w[0]}` : w.join(' '))
     verb = BY_METHOD[method] ?? 'run'
     rest = w
@@ -139,6 +141,9 @@ export function sentence(index: Index, s: Sym, method: string | null = null, pat
   if (noun && (!rest.length || rest[0] === 'by')) rest = [verb === 'list' || verb === 'tick' ? noun.replace(/([^s])$/, '$1s') : noun, ...rest]
   return cap([v, ...rest].join(' '))
 }
+
+/** The parts of an address that say something: not `api`, nor what is filled in ({id}, :id, [id], <id>). */
+const named = (path: string | null | undefined) => (path ?? '').split('/').filter((x) => x && x !== 'api' && !/^([{:[<*(]|v\d+$)/.test(x))
 
 const clock = (us: number) => new Date(us / 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
 
@@ -163,11 +168,13 @@ async function recorded(): Promise<Run[]> {
   }
 }
 
+/** What an area is made of: everything that can be a step, so that each step has a place. */
+const OWN = new Set(['method', 'function', 'constructor', 'extension', 'getter', 'setter', 'accessor'])
+
 /** Runs that touch none of the index's starting points (another program's, say) are left out. */
 export function buildModel(index: Index, all: Run[]): Model {
-  const area = areasOf(index.files.map((f) => f.path).filter((p) => !isTestPath(p)))
-  const names = namesOf(area.values())
-  const areaOf = (path: string) => area.get(dirName(path)) ?? dirName(path)
+  const { of: areaOf, all: areas } = areaFinder(index.files.map((f) => f.path).filter((p) => !isTestPath(p)))
+  const names = namesOf(areas)
   const parts = new Map<string, Part>()
   const part = (s: Sym): Part => {
     const had = parts.get(s.id)
@@ -196,7 +203,7 @@ export function buildModel(index: Index, all: Run[]): Model {
     // the program's own start-up trace is not a run anyone would look for
     const runs = (e.kind === 'start' ? [] : (ran.get(e.sym.id) ?? [])).map((r) => view(index, r, keys, e.sym.id, plan, planned, part))
     const p = part(e.sym)
-    const seg = path?.split('/').filter((x) => x && x !== 'api' && !x.startsWith('{'))[0]
+    const seg = named(path)[0]
     const cls = words(p.name.split('.')[0].replace(ROLE, '')).join(' ')
     return {
       ...p,
@@ -215,7 +222,7 @@ export function buildModel(index: Index, all: Run[]): Model {
   const byPath = new Map<string, Folder>()
   for (const s of index.syms) {
     const path = index.files[s.def.file].path
-    if (!['method', 'function', 'constructor'].includes(s.kind) || isTestPath(path)) continue
+    if (!OWN.has(s.kind) || isTestPath(path)) continue
     const dir = areaOf(path)
     const f = byPath.get(dir) ?? byPath.set(dir, { name: names.get(dir)!, path: dir, parts: [], files: 0, to: new Map() }).get(dir)!
     f.parts.push(part(s))

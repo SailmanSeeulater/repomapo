@@ -163,7 +163,7 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
       <Search model={model} field={field} open={searching} setOpen={setSearching} showing={showing} address={thing ? (thing.path ? thing.trigger : null) : null} onThing={openThing} onFn={openFn} onLeave={leave} onRepo={onRepo} />
       {atRest && !searching && !moved && (
         <div className="invite">
-          <p>{lost ?? <>A map of the {model.repo} code{model.index.meta.left ? <>, {model.index.files.length.toLocaleString('en')} of its {(model.index.files.length + model.index.meta.left).toLocaleString('en')} files</> : ', one area per folder'}. {!first.length ? 'Pick one to look inside.' : model.stats.runs ? 'Watch a real request cross it:' : 'Follow what it does across it:'}</>}</p>
+          <p>{lost ?? <>A map of the {model.repo} code{model.index.meta.left ? <>, {model.index.files.length.toLocaleString('en')} of its {(model.index.files.length + model.index.meta.left).toLocaleString('en')} files</> : `, one area per ${model.folders.filter((f) => model.index.files.some((x) => x.path === f.path)).length > model.folders.length / 2 ? 'file' : 'folder'}`}. {!first.length ? 'Pick one to look inside.' : model.stats.runs ? 'Watch a real request cross it:' : 'Follow what it does across it:'}</>}</p>
           <div>
             {first.map((t) => (
               <button key={t.id} type="button" onClick={() => openThing(t)}>

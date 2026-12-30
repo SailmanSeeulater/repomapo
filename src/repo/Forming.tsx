@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { areasOf, namesOf } from '../data/areas'
+import { areaFinder, namesOf } from '../data/areas'
 import { landOf, nameFor, outline } from '../views/map/geometry'
 import { hand, Sky } from '../views/map/sky'
 import { cap, still } from '../views/map/Stage'
@@ -27,10 +27,10 @@ export function Forming({ repo, source, progress, error, onRepo }: { repo: strin
   const listing = progress?.listing
   const areas = useMemo(() => {
     if (!listing) return null
-    const area = areasOf(listing.paths), names = namesOf(area.values())
+    const { of, all: areas } = areaFinder(listing.paths), names = namesOf(areas)
     const all = new Map<string, { path: string; name: string; files: string[] }>()
     for (const p of listing.paths) {
-      const path = area.get(p.slice(0, Math.max(0, p.lastIndexOf('/'))))!
+      const path = of(p)
       ;(all.get(path) ?? all.set(path, { path, name: names.get(path)!, files: [] }).get(path)!).files.push(p)
     }
     return [...all.values()]

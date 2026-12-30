@@ -27,13 +27,13 @@ export function Paste({ first = '', onRepo, focus = false }: { first?: string; o
         <button type="submit">Map it</button>
       </div>
       <p id="paste-note" role={wrong ? 'alert' : undefined} className={wrong ? 'wrong' : undefined}>
-        {wrong ? 'That is not a link to a GitHub repo. It looks like github.com/owner/name.' : 'Any public repo with Java or Kotlin code. Your browser reads it straight from GitHub; nothing is run or sent anywhere else.'}
+        {wrong ? 'That is not a link to a GitHub repo. It looks like github.com/owner/name.' : 'Any public repo in TypeScript, JavaScript, Python, Java or Kotlin. Your browser reads it straight from GitHub; nothing is run or sent anywhere else.'}
       </p>
       <p>
         Or try{' '}
-        {['spring-projects/spring-petclinic', 'square/okhttp'].map((r, i) => (
+        {['honojs/hono', 'pallets/flask', 'spring-projects/spring-petclinic'].map((r, i, all) => (
           <span key={r}>
-            {i > 0 && ' or '}
+            {i > 0 && (i === all.length - 1 ? ' or ' : ', ')}
             <button type="button" onClick={() => open(r)}>
               {r.split('/')[1]}
             </button>

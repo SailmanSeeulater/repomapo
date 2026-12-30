@@ -1,6 +1,5 @@
 // The repo as a whiteboard drawing: which folders are boxes, which row each sits in, and which
 // arrows are worth drawing. Everything is read off the call counts and the recorded runs.
-import { dirName } from '../../data/index'
 import type { Folder, Model, Part, Thing } from '../../data/model'
 
 export interface Box {
@@ -40,8 +39,11 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 const isWork = (t: Thing) => t.kind === 'http' || t.kind === 'job'
 
 export function buildArch(m: Model): Arch {
-  const dirOf = (p: Part) => dirName(m.index.files[p.sym.def.file].path)
-  const work = m.things.filter(isWork)
+  // small folders share the area of a bigger one, so ask by area, not by folder
+  const area = new Map(m.folders.map((f) => [f.name, f.path]))
+  const dirOf = (p: Part) => area.get(p.folder) ?? ''
+  // a library takes no requests: what comes in is whatever others call
+  const served = m.things.some(isWork), work = served ? m.things.filter(isWork) : m.things
   const inFolder = new Map<string, Thing[]>()
   for (const t of work) (inFolder.get(dirOf(t)) ?? inFolder.set(dirOf(t), []).get(dirOf(t))!).push(t)
 
@@ -89,20 +91,21 @@ export function buildArch(m: Model): Arch {
     if (f.path === dbMost && from.length) return `Makes most of the database calls, for ${list(from)}.`
     if (from.length) return `Does work for ${list(from)}.`
     if (!own.length) return `Uses ${list([...f.to.keys()].map((p) => nameOf.get(p)!).slice(0, 3))}.`
+    if (!served) return `Has ${plural(own.length, 'function')} for others to call.`
     const http = own.filter((t) => t.kind === 'http')
     const about = topGroups(http.length ? http : own)
-    return `Takes in ${plural(http.length, 'request')}${own.length > http.length ? ` and ${plural(own.length - http.length, 'timer')}` : ''}${about === f.name.toLowerCase() ? '' : `: ${about}`}.`
+    return `Takes in ${[http.length && plural(http.length, 'request'), own.length > http.length && plural(own.length - http.length, 'timer')].filter(Boolean).join(' and ')}${about === f.name.toLowerCase() ? '' : `: ${about}`}.`
   }
 
   const http = work.filter((t) => t.kind === 'http')
   const jobs = work.filter((t) => t.kind === 'job')
   const boxes = new Map<string, Box>()
   const put = (b: Box) => boxes.set(b.id, b)
-  put({ id: 'in', kind: 'in', name: 'What comes in', role: [http.length && plural(http.length, 'request'), jobs.length && plural(jobs.length, 'timer')].filter(Boolean).join(' and '), size: '', folders: [] })
+  put({ id: 'in', kind: 'in', name: 'What comes in', role: [http.length && plural(http.length, 'request'), jobs.length && plural(jobs.length, 'timer'), !served && work.length && `${plural(work.length, 'function')} called from outside`].filter(Boolean).join(' and '), size: '', folders: [] })
   for (const f of main) put({ id: f.path, kind: 'folder', name: f.name, role: role(f), size: `${plural(f.parts.length, 'function')} in ${plural(f.files, 'file')}`, folders: [f] })
   // only a recording says whether there is a database
   if (dbCalls) put({ id: 'db', kind: 'db', name: 'Database', role: engines.size ? list([...engines].map((e) => (e === 'postgresql' ? 'PostgreSQL' : e))) : '', size: dbCalls ? `${plural(dbCalls, 'call')} in the recorded runs` : '', folders: [] })
-  if (side.length) put({ id: 'side', kind: 'side', name: 'Supporting code', role: list(side.map((f) => f.name)), size: plural(side.reduce((n, f) => n + f.parts.length, 0), 'function'), folders: side })
+  if (side.length) put({ id: 'side', kind: 'side', name: 'Supporting code', role: side.length > 5 ? `${side.slice(0, 4).map((f) => f.name).join(', ')} and ${side.length - 4} more` : list(side.map((f) => f.name)), size: plural(side.reduce((n, f) => n + f.parts.length, 0), 'function'), folders: side })
 
   const groups = new Map<string, Thing[]>()
   for (const t of http) (groups.get(t.group) ?? groups.set(t.group, []).get(t.group)!).push(t)
@@ -114,7 +117,7 @@ export function buildArch(m: Model): Arch {
   return {
     boxes,
     rows: [['in'], ...layers, ...(dbCalls ? [['db']] : [])],
-    edges: [...layers[0].map((to) => ({ from: 'in', to, n: inFolder.get(to)?.length ?? 0 })), ...edges, ...(dbMost && isMain.has(dbMost) ? [{ from: dbMost, to: 'db', n: dbCalls }] : [])].filter((e) => e.n > 0),
+    edges: [...(layers[0] ?? []).map((to) => ({ from: 'in', to, n: inFolder.get(to)?.length ?? 0 })), ...edges, ...(dbMost && isMain.has(dbMost) ? [{ from: dbMost, to: 'db', n: dbCalls }] : [])].filter((e) => e.n > 0),
     boxOf: (p) => (isMain.has(dirOf(p)) ? dirOf(p) : 'side'),
     groups: sorted,
   }

@@ -41,7 +41,7 @@ function insideOf(data: Data, b: Box, open: string[]): Inside {
   if (b.kind === 'in') {
     const cur = data.arch.groups.find((g) => g.name === open[1]) ?? data.arch.groups[0]
     r.picks = data.arch.groups.map((g) => ({ name: g.name, note: String(g.things.length), on: g === cur, place: ['in', g.name] }))
-    r.things = [...cur.things].sort((x, y) => y.runs.length - x.runs.length)
+    r.things = [...(cur?.things ?? [])].sort((x, y) => y.runs.length - x.runs.length)
   } else if (b.kind === 'side') {
     const cur = b.folders.find((f) => f.name === open[1]) ?? b.folders[0]
     r.picks = b.folders.map((f) => ({ name: f.name, note: String(f.parts.length), on: f === cur, place: ['side', f.name] }))
@@ -100,7 +100,7 @@ export function Diagram({ data, open, story, now, jump }: { data: Data; open: st
     if (open) return open === id && inside && b.kind !== 'db' ? insideHeight(inside, w) : w < 40 ? 92 : HEAD
     if (b.kind === 'in' || b.kind === 'db') return 52
     if (b.kind === 'side') return width < 900 ? 52 : 124
-    return w < 120 ? 44 : w < 200 ? 122 : w < 420 ? 108 : 90
+    return w < 120 ? 44 : w < 200 ? 138 : w < 300 ? 122 : w < 420 ? 108 : 90
   }
   const active = story ? new Set(story.inside.keys()) : open ? new Set([open]) : null
   const laid = layout({ arch, width, room: room - 14, active, height, tight: story ? 22 : 30 })
