@@ -59,6 +59,15 @@ export function toOtlp(runs) {
   }
 }
 
+/**
+ * Why nothing should be written, when Jaeger held no runs: an empty recording would replace a good
+ * one and show a board with nothing to replay. Null when there are runs.
+ */
+export function noRuns(runs, services, jaeger) {
+  if (runs.length) return null
+  return `no traces from ${services.join(', ')} at ${jaeger}; possible causes: the agent did not load, the service name differs, nothing was requested. Nothing was written (--force writes it anyway).`
+}
+
 /** Writes the runs to `out` and says what went in. */
 export function save(runs, out) {
   writeFileSync(out, JSON.stringify(toOtlp(runs)))

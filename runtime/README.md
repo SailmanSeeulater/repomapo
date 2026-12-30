@@ -96,12 +96,22 @@ Matching traces back to the board:
 
 ## Phase 1: runs on the board
 
-The Space board has a **Runs** button beside Start here. A run is one request or one run of a
-timer. Pick one and the board numbers the functions it went through in the order they ran, with
-the calls between them drawn. Play (or Space, or ← →) steps through it with a dot along each call.
-The card beside it logs every step of the trace, SQL included, indented by depth; click a line to
-jump to its function. A request that Start here also lists has a link to compare what *could*
-run (its flow from the source) with what *did*.
+Runs live in the board's **Start here** panel. Each starting point (a route, a timer, a listener)
+shows how many times it ran and how long it usually took; the ones never seen running are dimmed, and
+*Only what ran* hides them. Runs that went through no starting point are listed last. Open a count
+to see each run, and pick one to replay it: the board numbers the functions it went through in the
+order they ran. Play (or Space, or ← →) steps through it with a dot along each call. The card
+beside it logs every step of the trace, SQL included, indented by depth, with a bar under each line
+for when it ran and for how long; click a line to jump to its function.
+
+The card also sets the run against its flow, read from the code:
+
+- functions that ran as the flow says;
+- functions that ran under the starting point that the flow does not show, ringed on the board.
+  This is where reading the code misses something: work handed to another thread (`@Async`), an
+  implementation picked while it ran. On a Mordi message post: `TogetherNotifier.onMessagePosted`
+  and `PushService.notify`;
+- functions the flow could reach that were not seen in this run, faint and dotted on the board.
 
 Runs come from two places:
 
@@ -110,7 +120,7 @@ Runs come from two places:
   replay it. Like `threads.json`, it carries the indexed repo's SQL and routes, so it is
   gitignored and never deployed.
 - **Live**, on the dev server only. Vite sends `/jaeger` to `localhost:16686`. When a Jaeger is
-  there, the Runs panel offers *Go live*: it reads new traces every 1.5 s, and each run that comes
+  there, Start here offers *Go live*: it reads new traces every 1.5 s, and each run that comes
   in lights up its path on the board once as it happens.
 
 How a trace is matched (`src/data/runtime.ts`):
@@ -148,21 +158,60 @@ Traffic, the first that applies:
 Other options: `--service <name>` (repeatable) when it cannot tell which services are JVMs,
 `--file` for a compose file under another name, `--keep` to leave it running, `--dry-run` to
 write the compose setup to `.cache/record/<repo>/compose.json` and stop, `--timeout` for a slow
-start (300 s).
+start (300 s), `--force` to write the recording even when it is empty.
+
+It takes the project down however it ends: done, failed (a build that breaks, a program that never
+answers, a traffic script that cannot be run), or stopped with Ctrl-C, SIGTERM or
+SIGHUP. Only `--keep` leaves it running. When Jaeger holds no runs at the end, it writes nothing
+and exits with an error that says where it looked, so a good recording is never replaced by an
+empty one; `node runtime/save.mjs` does the same. `--force` on either writes it anyway.
 
 **This builds and runs the repo's code on your machine.** Only point it at code you would run
 anyway. What it does to keep that contained:
 
 - Everything is compose project `repomapo-<repo>`. Compose's resolved config names volumes and
   networks after the repo (`mordi_postgres_data`); those names are dropped, so the recording gets
-  volumes of its own and `down -v` never touches the repo's data. It refuses external volumes.
+  volumes of its own and `down -v` never touches the repo's data.
 - `container_name` and restart policies are dropped. A service it builds gets an image tag of its
   own, so a registry tag the repo pulls (`ghcr.io/...:latest`) is never overwritten.
-- Every published port moves to 127.0.0.1, and to a free port when its own is taken.
+- Every port of every service is published on 127.0.0.1 only, at a port of its own: its own number
+  when nothing here uses it (on any address, nor a running container), another when it is taken
+  or already handed to another service. That includes ports the repo lists without a host port,
+  which Docker would otherwise publish on every address at a random port, and ranges, which get
+  one port.
 - The repo's `.env` and your shell's variables are not passed in: a repo of your own may keep real
-  keys there. Variables named like passwords and secrets get made-up values, kept in
-  `.cache/record/<repo>/secrets.json` so a rerun matches. Other keys stay blank, which usually
-  turns their feature off instead of calling out with a fake key.
+  keys there. Neither is what its `env_file:` entries set, which compose would otherwise copy
+  into the services: only the names in those files are read, never the values, and each such
+  variable is taken out unless the compose file itself names it. Variables named like passwords
+  and secrets get made-up values instead, kept in `.cache/record/<repo>/secrets.json` so a rerun
+  matches. Other keys stay blank, which usually turns their feature off instead of calling out
+  with a fake key. Only the compose file itself is scanned for `env_file:`: entries in files it
+  pulls in with `include:` or `extends:` are not found, so their variables stay in.
+- Folders of the repo that a service mounts are mounted read-only, so the run can read the repo
+  but never write into it. A service that writes into a mounted folder of the repo (a database
+  keeping its data in `./data`, say) fails to start: that is the safe way round, since the
+  alternative is untrusted code changing your checkout. Give it a named volume instead.
+- It refuses to run a setup that reaches the machine outside its containers, and says which
+  service and which key:
+  - `privileged: true`, `cap_add`, `devices`, and `security_opt` that turns a wall off
+    (`seccomp:unconfined`, `apparmor:unconfined`, `label:disable`);
+  - the host's namespaces: `network_mode`, `pid`, `ipc`, `uts`, `cgroup` or `userns_mode` set to
+    `host`, or `container:<name>` for a container outside the project (`service:<name>`, and
+    `container:` naming one of the project's own services, are fine);
+  - bind mounts, build contexts and `additional_contexts` outside the repo (symlinks are followed
+    first, so a link in the repo cannot lead out of it), and `volumes_from` a container outside
+    the project;
+  - `env_file:`, top-level `secrets:` and `configs:` read from files outside the repo, and an
+    `env_file:` path written with a variable, which cannot be checked;
+  - builds with `network: host`, `privileged`, `entitlements` or `ssh`;
+  - external volumes and networks, volumes with `driver_opts` or a driver other than `local`, and
+    networks that are not bridges (`host`, `macvlan`, ...).
+- Jaeger joins every network a traced service is on, and nothing else.
+
+What it does not stop: the containers can still reach the internet, and on Docker Desktop the
+machine itself through `host.docker.internal`, as any container can. A build runs the repo's
+Dockerfile, with the network. Docker is still Docker: anyone who can run it is close to root on
+the machine, and this is a fence against mistakes and the obvious ways out, not a sandbox.
 
 Only the Java agent is wired up so far: a repo needs at least one JVM service. Node and Python
 have agents that switch on the same way (an environment variable and a package in the image),
