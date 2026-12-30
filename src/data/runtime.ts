@@ -29,7 +29,11 @@ export interface Span {
 
 export interface Run {
   id: string
-  /** Its spans, the earliest first. */
+  /**
+   * Its spans as the trace's tree, walked depth first: the top spans earliest first, each span
+   * followed by everything under it, and siblings earliest first (the longer first on a tie). So a
+   * span always comes after the one it ran under, even when the clock puts a child first.
+   */
   spans: Span[]
   root: Span
   start: number
@@ -152,15 +156,16 @@ export function runsOf(spans: Span[]): Run[] {
   const runs: Run[] = []
   for (const [id, list] of byTrace) {
     // the same span can come twice when two reads overlap
-    const one = [...new Map(list.map((s) => [s.id, s])).values()].sort((a, b) => a.start - b.start || b.dur - a.dur)
-    const ids = new Set(one.map((s) => s.id))
-    const root = one.find((s) => !s.parent || !ids.has(s.parent))!
+    const one = spanTree([...new Map(list.map((s) => [s.id, s])).values()])
+    const root = one[0]
     const http = root.kind === 'server'
     const job = isJob(root)
     if (!http && !job && !one.some((s) => methodOf(s))) continue
     const a = root.attrs
     const status = http ? Number(a['http.response.status_code'] ?? a['http.status_code'] ?? 0) || null : null
-    const end = Math.max(...one.map((s) => s.start + s.dur))
+    // a loop rather than Math.max(...spans), which runs out of stack on a trace with very many spans
+    let end = root.start + root.dur
+    for (const s of one) end = Math.max(end, s.start + s.dur)
     runs.push({
       id,
       spans: one,
@@ -175,6 +180,44 @@ export function runsOf(spans: Span[]): Run[] {
     })
   }
   return runs.sort((a, b) => b.start - a.start)
+}
+
+const earlier = (a: Span, b: Span) => a.start - b.start || b.dur - a.dur
+
+/**
+ * One trace's spans in tree order: the spans whose parent is not in the trace first, earliest
+ * first, each followed by the spans under it, in the same order, all the way down. Sorting by start
+ * time alone is not enough: a child can share its parent's microsecond and duration, and clock skew
+ * between threads can even start it before its parent. Each span is taken once, so a span naming
+ * one of its own descendants as parent cannot loop; spans caught in such a loop, with no way up to a
+ * top span, still come out, at the end, so none is lost.
+ */
+function spanTree(spans: Span[]): Span[] {
+  const ids = new Set(spans.map((s) => s.id))
+  const kids = new Map<string, Span[]>()
+  const tops: Span[] = []
+  for (const s of spans) {
+    if (s.parent == null || !ids.has(s.parent)) tops.push(s)
+    else (kids.get(s.parent) ?? kids.set(s.parent, []).get(s.parent)!).push(s)
+  }
+  for (const k of kids.values()) k.sort(earlier)
+  const out: Span[] = []
+  const seen = new Set<string>()
+  // a stack rather than recursion, so a very deep trace cannot run out of call stack
+  const walk = (top: Span) => {
+    const stack = [top]
+    while (stack.length) {
+      const s = stack.pop()!
+      if (seen.has(s.id)) continue
+      seen.add(s.id)
+      out.push(s)
+      const k = kids.get(s.id)
+      if (k) for (let i = k.length - 1; i >= 0; i--) if (!seen.has(k[i].id)) stack.push(k[i])
+    }
+  }
+  for (const s of tops.sort(earlier)) walk(s)
+  if (out.length < spans.length) for (const s of [...spans].sort(earlier)) if (!seen.has(s.id)) walk(s)
+  return out
 }
 
 /** A duration a person reads: "840 µs", "12.4 ms", "1.2 s". */
@@ -276,7 +319,7 @@ export function matchRun(run: Run, keys: Map<string, string>, tiny = TINY): Matc
     keep[i] = !!raw[i] && (below || run.spans[i].dur >= tiny)
   }
   const sym = raw.map((id, i) => (keep[i] ? id : null))
-  // spans are in start order, so a parent is always settled before its children
+  // runsOf puts a parent before its children, so a parent is always settled before them
   const owner = new Array<number>(n).fill(-1)
   for (let i = 0; i < n; i++) owner[i] = sym[i] ? i : parent[i] >= 0 ? owner[parent[i]] : -1
 
@@ -299,4 +342,23 @@ export function matchRun(run: Run, keys: Map<string, string>, tiny = TINY): Matc
     }
   }
   return { sym, owner, depth, order, links, found, named }
+}
+
+/** For each span of a run: whether it is span `root` or ran under it. */
+export function under(run: Run, root: number): boolean[] {
+  const at = new Map(run.spans.map((s, i) => [s.id, i]))
+  const out = run.spans.map((_, i) => i === root)
+  // runsOf puts a parent before its children, so a parent is settled before them; `p < i` keeps a
+  // span caught in a parent loop from being marked through a parent that comes after it
+  run.spans.forEach((s, i) => {
+    const p = s.parent != null ? at.get(s.parent) : undefined
+    if (p != null && p < i && out[p]) out[i] = true
+  })
+  return out
+}
+
+/** The middle duration of some runs: what one of them usually takes. */
+export function median(runs: Run[]): number {
+  const d = runs.map((r) => r.dur).sort((a, b) => a - b)
+  return d.length ? d[(d.length - 1) >> 1] : 0
 }

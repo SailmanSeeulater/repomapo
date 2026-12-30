@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duration, functionName, jsonObjects, matchRun, methodKeys, parseOtlp, runsOf, spanLine, spanSort } from '../src/data/runtime'
+import { duration, functionName, jsonObjects, matchRun, median, methodKeys, parseOtlp, runsOf, spanLine, spanSort, under } from '../src/data/runtime'
 import { sample } from './helpers/sample'
 
 const index = sample()
@@ -39,6 +39,28 @@ const resource = (spans: unknown[], scope = 'io.opentelemetry.spring-webmvc-6.0'
 })
 const doc = { resourceSpans: [resource([...request, ...startup]), resource(job, 'io.opentelemetry.spring-scheduling-3.1')] }
 
+const http = (trace: string, id: string) =>
+  span(trace, id, null, 'POST /v1/messages', 2, 0, 1000, [str('http.request.method', 'POST'), str('http.route', '/v1/messages'), int('http.response.status_code', 200)])
+// relay runs save in the same microsecond for the same time, and the export lists save first
+const tie = { resourceSpans: [resource([
+  http('t4', 'r'),
+  span('t4', 'q', 'p', 'MessageRepository.save', 1, 100, 50, fn('store.MessageRepository', 'save')),
+  span('t4', 'p', 'r', 'MessageService.relay', 1, 100, 50, fn('service.MessageService', 'relay')),
+])] }
+// clock skew: save, under relay, starts 5 µs before relay does; send runs first beside relay
+const skew = { resourceSpans: [resource([
+  span('t5', 'q', 'p', 'MessageRepository.save', 1, 95, 200, fn('store.MessageRepository', 'save')),
+  span('t5', 'p', 'r', 'MessageService.relay', 1, 100, 500, fn('service.MessageService', 'relay')),
+  span('t5', 's', 'r', 'MessageController.send', 1, 50, 20, fn('api.MessageController', 'send')),
+  http('t5', 'r'),
+])] }
+// two spans that name each other as parent, which no real trace should do
+const loop = { resourceSpans: [resource([
+  http('t6', 'r'),
+  span('t6', 'x', 'y', 'MessageService.relay', 1, 100, 50, fn('service.MessageService', 'relay')),
+  span('t6', 'y', 'x', 'MessageRepository.save', 1, 200, 50, fn('store.MessageRepository', 'save')),
+])] }
+
 describe('jsonObjects', () => {
   it('reads objects written one after another, braces in strings and all', () => {
     expect(jsonObjects('{"a":"}{"}\n{"b":{"c":1}} {"d":"\\"{"}')).toEqual([{ a: '}{' }, { b: { c: 1 } }, { d: '"{' }])
@@ -68,6 +90,18 @@ describe('runsOf', () => {
   })
   it('takes a span read twice once', () => {
     expect(runsOf([...spans, ...spans])[1].spans).toHaveLength(7)
+  })
+  it('puts a parent before its children when they tie on time or the clock skews', () => {
+    const [t] = runsOf(parseOtlp(tie))
+    expect(t.spans.map((s) => s.id)).toEqual(['r', 'p', 'q'])
+    expect(t.root.id).toBe('r')
+    const [k] = runsOf(parseOtlp(skew))
+    expect(k.spans.map((s) => s.id)).toEqual(['r', 's', 'p', 'q'])
+    expect([k.root.id, k.start, k.dur]).toEqual(['r', T0, 1000])
+  })
+  it('takes each span once when two name each other as parent', () => {
+    const [l] = runsOf(parseOtlp(loop))
+    expect(l.spans.map((s) => s.id)).toEqual(['r', 'x', 'y'])
   })
 })
 
@@ -106,9 +140,41 @@ describe('matchRun', () => {
     expect(m.owner).toEqual([-1, 1, 2, 2, 4, 4, 2])
     expect(m.depth).toEqual([0, 1, 2, 3, 3, 4, 3])
   })
+  it('settles depth and owner parent first when spans tie or the clock skews', () => {
+    const t = matchRun(runsOf(parseOtlp(tie))[0], keys)
+    expect(t.depth).toEqual([0, 1, 2])
+    expect(t.owner).toEqual([-1, 1, 2])
+    expect(t.order).toEqual([id('#relay'), id('#save')])
+    expect(t.links).toEqual([{ a: id('#relay'), b: id('#save') }])
+    const k = matchRun(runsOf(parseOtlp(skew))[0], keys)
+    expect(k.depth).toEqual([0, 1, 1, 2])
+    expect(k.owner).toEqual([-1, 1, 2, 3])
+    expect(k.order).toEqual([id('#send'), id('#relay'), id('#save')])
+    expect(k.links).toEqual([{ a: id('#relay'), b: id('#save') }])
+  })
   it('keeps a quick function when one it calls is kept', () => {
     const run = runsOf(parseOtlp(doc))[1]
     expect(matchRun(run, keys, 100_000).order).toEqual([])
     expect(matchRun(run, keys, 0).order).toContain(id('#validate'))
+  })
+})
+
+describe('under', () => {
+  it('marks a span and everything that ran under it', () => {
+    const run = runsOf(parseOtlp(doc))[1]
+    // under relay (c): validate, save, its SQL and the library call
+    expect(under(run, 2)).toEqual([false, false, true, true, true, true, true])
+    expect(under(run, 4)).toEqual([false, false, false, false, true, true, false])
+  })
+  it('follows a child that ties with its parent or starts before it', () => {
+    expect(under(runsOf(parseOtlp(tie))[0], 1)).toEqual([false, true, true])
+    const skewed = runsOf(parseOtlp(skew))[0]
+    expect(under(skewed, 2)).toEqual([false, false, true, true])
+    expect(under(skewed, 1)).toEqual([false, true, false, false])
+  })
+  it('gives the middle duration', () => {
+    const runs = runsOf(parseOtlp(doc))
+    expect(median(runs)).toBe(300)
+    expect(median([])).toBe(0)
   })
 })

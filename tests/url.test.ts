@@ -3,7 +3,7 @@ import { parsePlace, readLink, writeLink } from '../src/url'
 
 describe('readLink', () => {
   it('defaults to the board', () => {
-    expect(readLink('')).toEqual({ view: 'space', data: null, focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null })
+    expect(readLink('')).toEqual({ view: 'home', data: null, focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null })
   })
 
   it('reads a thread view link', () => {
@@ -21,7 +21,7 @@ describe('writeLink', () => {
   })
 
   it('writes only what the view uses', () => {
-    expect(writeLink({ view: 'space', files: ['src/A.kt'], sym: 'x:1', orbit: true })).toBe('')
+    expect(writeLink({ view: 'home', files: ['src/A.kt'], sym: 'x:1', orbit: true })).toBe('')
     expect(writeLink({ view: 'map', files: ['src/A.kt'], sym: 'x:1' })).toBe('?view=map')
     expect(writeLink({ view: 'map', focus: 'src/A.kt', data: 'data/x.json' })).toBe('?view=map&data=data/x.json&focus=src/A.kt')
     expect(writeLink({ view: 'threads', focus: 'src/A.kt' })).toBe('?view=threads')
@@ -31,14 +31,14 @@ describe('writeLink', () => {
     expect(writeLink({ view: 'function', fn: 'src/A.kt:12:8', focus: 'src/B.kt', files: ['x'] })).toBe('?view=function&fn=src/A.kt:12:8')
     expect(writeLink({ view: 'functions', fn: 'src/A.kt:12:8' })).toBe('?view=functions')
     expect(readLink('?view=function&fn=src/A.kt:12:8').fn).toBe('src/A.kt:12:8')
-    expect(readLink('?view=nonsense').view).toBe('space')
+    expect(readLink('?view=nonsense').view).toBe('home')
   })
 
   it('writes a board link: the function picked, and whether it is in the middle', () => {
-    expect(writeLink({ view: 'space', fn: 'src/A.kt:12:8' })).toBe('?fn=src/A.kt:12:8')
-    expect(writeLink({ view: 'space', fn: 'src/A.kt:12:8', orbit: true })).toBe('?fn=src/A.kt:12:8&orbit=1')
+    expect(writeLink({ view: 'space', fn: 'src/A.kt:12:8' })).toBe('?view=space&fn=src/A.kt:12:8')
+    expect(writeLink({ view: 'space', fn: 'src/A.kt:12:8', orbit: true })).toBe('?view=space&fn=src/A.kt:12:8&orbit=1')
     expect(readLink('?fn=src/A.kt:12:8&orbit=1')).toMatchObject({ view: 'space', fn: 'src/A.kt:12:8', orbit: true })
-    expect(writeLink({ view: 'space', fn: 'src/A.kt:12:8', flow: true })).toBe('?fn=src/A.kt:12:8&flow=1')
+    expect(writeLink({ view: 'space', fn: 'src/A.kt:12:8', flow: true })).toBe('?view=space&fn=src/A.kt:12:8&flow=1')
     expect(readLink('?fn=src/A.kt:12:8&flow=1')).toMatchObject({ fn: 'src/A.kt:12:8', orbit: false, flow: true })
   })
 

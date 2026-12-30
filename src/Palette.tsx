@@ -4,6 +4,7 @@ import { placeOf, toFunction, useNav } from './nav'
 import { useTheme } from './theme'
 import type { Index } from './types'
 import type { Link, View } from './url'
+import { PLAIN } from './views/links'
 
 interface Item {
   key: string
@@ -38,9 +39,10 @@ export function Palette({ index, view, onClose }: { index: Index | null; view: V
   const commands = useMemo<Item[]>(() => {
     const go = (v: View, title: string, sub: string): Item => ({ key: 'v' + v, tag: 'view', title, sub, name: title.toLowerCase(), more: sub.toLowerCase(), weight: 0, to: { view: v } })
     return [
-      go('space', 'Space', 'Every function on one board, grouped by folder and file'),
+      ...PLAIN.map((p) => go(p.view, p.name, p.about)),
+      go('space', 'Dots', 'Every function on one board, grouped by folder and file'),
       go('functions', 'Functions', 'Every function as a card you can filter'),
-      go('map', 'Map', 'Files and what they import'),
+      go('map', 'Files', 'Files and what they import'),
       go('threads', 'Threads', 'Files side by side, with a thread to every usage'),
       { key: 'theme', tag: 'look', title: theme.dark ? 'Switch to light' : 'Switch to dark', sub: 'The choice is kept in this browser', name: 'theme light dark', more: 'look colour color mode', weight: 0, run: () => theme.set(theme.dark ? 'light' : 'dark') },
       ...(theme.theme === 'auto' ? [] : [{ key: 'auto', tag: 'look', title: 'Follow the system theme', sub: 'Light or dark, whichever the system is in', name: 'theme system auto', more: 'look colour color mode', weight: 0, run: () => theme.set('auto') }]),

@@ -8,8 +8,12 @@ import { Go, NavContext, placeOf, type Nav } from './nav'
 import { Space } from './space/Space'
 import { useTheme } from './theme'
 import { ThreadView, type ThreadsLink } from './threads/ThreadView'
+import { modelOf, type Model } from './data/model'
 import type { Index, Sym } from './types'
 import { readLink, writeLink, type Link, type View } from './url'
+import { hashTo, isPlain, PLAIN, thingIn, type PlainView } from './views/links'
+import { PlainViews } from './views/PlainViews'
+import { ViewMenu } from './views/ViewMenu'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -59,7 +63,7 @@ export default function App() {
   }, [])
 
   /** A full link from the parts a view names; the index in use carries over. */
-  const fill = useCallback((next: Partial<Link>): Link => ({ view: 'space', focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null, ...next, data: next.data ?? link.data }), [link.data])
+  const fill = useCallback((next: Partial<Link>): Link => ({ view: 'home', focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null, ...next, data: next.data ?? link.data }), [link.data])
   const nav = useMemo<Nav>(
     () => ({
       href: (next) => location.pathname + writeLink(fill(next)),
@@ -68,6 +72,8 @@ export default function App() {
         history.pushState(null, '', location.pathname + writeLink(full))
         setLink(full)
         window.scrollTo(0, 0)
+        // the plain views read their place from the address themselves
+        dispatchEvent(new PopStateEvent('popstate'))
       },
     }),
     [fill],
@@ -108,12 +114,46 @@ export default function App() {
       board.current = { view: 'space' }
       setPicked(await indexFromFile(file))
       setError(null)
+      // a place in the last repo means nothing in this one
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search)
     } catch (e) {
       setError(String((e as Error)?.message ?? e))
     }
   }
 
   const shown = picked ?? index
+  const plain = isPlain(link.view) ? link.view : null
+  const [model, setModel] = useState<Model | null>(null)
+  useEffect(() => {
+    if (!shown || !plain) return
+    let stale = false
+    // the old one goes at once: it belongs to another index
+    setModel((m) => (m?.index === shown ? m : null))
+    modelOf(shown).then((m) => !stale && setModel(m))
+    return () => void (stale = true)
+  }, [shown, plain])
+  /** Another plain view, open at the same thing. */
+  const toPlain = (view: PlainView) => {
+    const thing = plain && model ? thingIn(plain, location.hash, model) : null
+    const full = fill({ view })
+    history.pushState(null, '', location.pathname + writeLink(full) + (model ? hashTo(view, thing, model) : ''))
+    window.scrollTo(0, 0)
+    setLink(full)
+  }
+  const plainKeys = useRef((_: KeyboardEvent) => {})
+  plainKeys.current = (e) => {
+    if (!plain || searching || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,select')) return
+    const to = PLAIN[Number(e.key) - 1]
+    if (to && to.view !== plain) toPlain(to.view)
+  }
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => plainKeys.current(e)
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [])
+  useEffect(() => {
+    if (!plain) document.title = 'repomapo'
+  }, [plain])
   const section: View = link.view === 'function' ? 'functions' : link.view
   const tab = (view: View, label: string) => (
     <Go to={toView(view)} className="tab" aria-current={section === view ? 'page' : undefined}>
@@ -154,13 +194,28 @@ export default function App() {
   else if (link.view === 'functions' || link.view === 'function') body = <Gallery key={shown.source} index={shown} />
   else body = <RepoMap key={shown.source} index={shown} focus={link.focus} hrefFor={(p) => nav.href(openFile(p))} onOpen={(p) => nav.go(openFile(p))} onPin={onPin} />
 
+  const extras = (
+    <>
+      <input ref={picker} type="file" accept="application/json,.json" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
+      {searching && <Palette index={shown} view={link.view} onClose={() => setSearching(false)} />}
+    </>
+  )
+  if (plain && !(error && !shown))
+    return (
+      <NavContext.Provider value={nav}>
+        {shown && model?.index === shown ? <PlainViews key={shown.source} view={plain} model={model} /> : <p className="reading" role="status">Reading the code</p>}
+        <ViewMenu view={plain} onView={toPlain} onSearch={() => setSearching(true)} onOpen={() => picker.current?.click()} error={error} />
+        {extras}
+      </NavContext.Provider>
+    )
+
   const stats = shown?.meta.stats
   return (
     <NavContext.Provider value={nav}>
       <div className="mx-auto flex max-w-[1560px] flex-col gap-[26px] px-4 pt-3.5 pb-28">
         <header className="relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px]">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <Go to={{ view: 'space' }} className="mr-2 text-[15px] font-semibold tracking-[-0.02em] text-ink no-underline">
+            <Go to={{ view: 'home' }} className="mr-2 text-[15px] font-semibold tracking-[-0.02em] text-ink no-underline">
               repomapo
             </Go>
             {shown && (
@@ -193,10 +248,10 @@ export default function App() {
         {body}
       </div>
       <nav className="dock" aria-label="Views">
-        <Go to={{ view: 'space' }} className="mark" aria-label="repomapo, the whole repo on one board">
+        <Go to={{ view: 'home' }} className="mark" aria-label="Back to the map">
           rm
         </Go>
-        {tab('space', 'Space')}
+        {tab('space', 'Dots')}
         {tab('functions', 'Functions')}
         {tab('map', 'Files')}
         {tab('threads', 'Threads')}
@@ -210,8 +265,7 @@ export default function App() {
           <kbd className="max-[760px]:hidden">⌘K</kbd>
         </button>
       </nav>
-      <input ref={picker} type="file" accept="application/json,.json" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
-      {searching && <Palette index={shown} view={link.view} onClose={() => setSearching(false)} />}
+      {extras}
     </NavContext.Provider>
   )
 }

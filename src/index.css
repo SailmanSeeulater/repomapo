@@ -343,6 +343,10 @@ a { text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .sp-row span small { margin-right: 2px; }
 button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 .sp-stepper { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+/* the stepper stays at the top of a card scrolled down, so Pause is in reach while Play scrolls the log; it sticks over the card's 14px padding too, so no line of the log shows above it */
+.sp-card .sp-stepper { position: sticky; top: -14px; z-index: 2; margin-top: 6px; padding: 6px 0; background: var(--surface); }
+/* The sticky stepper covers the top of the card's scroll area, so rows scrolled into view from above must land below it, not under it. */
+.sp-card:has(.sp-stepper) { scroll-padding-top: 52px; }
 .sp-stepper span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .sp-stepper button:disabled { opacity: 0.4; }
 .sp-now { margin-top: 12px; padding: 10px; border-radius: 10px; background: var(--sunk); display: flex; flex-direction: column; gap: 3px; }
@@ -400,13 +404,15 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .sp-live { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--thread); animation: sp-blink 1.4s ease-in-out infinite; vertical-align: 1px; }
 @keyframes sp-blink { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .sp-live { animation: none; } }
-.sp-livebtn { margin: 0 4px 8px; align-self: flex-start; }
 .sp-run b { white-space: nowrap; }
 .sp-run.bad b em, .sp-run.bad b { color: var(--thread); }
+.sp-fail { font-weight: 500; color: var(--thread); }
+.sp-count small.sp-fail { color: var(--thread); margin-left: 0; }
+.sp-start > p.sp-trouble { margin-top: -6px; color: var(--thread); font-size: 12px; }
 .chip.bad { color: var(--thread); }
 .sp-link { border: 0; padding: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .sp-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: 12.5px; }
-.sp-log li { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 3px 6px; border-radius: 5px; color: var(--muted); cursor: default; }
+.sp-log li { position: relative; display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 3px 6px; border-radius: 5px; color: var(--muted); cursor: default; }
 .sp-log li.on { color: var(--ink); cursor: pointer; }
 .sp-log li.on:hover { background: var(--sunk); }
 .sp-log li.here { background: var(--sunk); color: var(--ink); }
@@ -415,5 +421,68 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .sp-log small { flex: none; min-width: 18px; font-size: 10.5px; font-family: var(--font-mono); color: var(--faint); text-align: right; }
 .sp-log li.on small { color: var(--thread); }
 .sp-log span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the current step's rows are read in full */
+.sp-log li.here > span { white-space: normal; overflow-wrap: anywhere; }
+.sp-log li[role="button"]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.sp-log .sp-x { font-style: normal; color: var(--thread); }
 .sp-log li.db span { font-family: var(--font-mono); font-size: 11.5px; }
 .sp-log b { flex: none; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* start here, with what ran */
+.sp-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 4px 8px; }
+.sp-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--sunk); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; }
+.sp-chip span { color: var(--muted); }
+.sp-chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.sp-chip[aria-pressed="true"] span { color: inherit; opacity: 0.7; }
+.sp-chip .sp-live { margin-left: 0; }
+.sp-pair { display: flex; align-items: center; gap: 2px; }
+.sp-pair .sp-row { flex: 1; }
+.sp-entry.quiet .sp-row { color: var(--muted); }
+.sp-entry.quiet .sp-row i { opacity: 0.45; }
+.sp-count { flex: none; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.sp-count small { color: var(--muted); font-size: inherit; margin-left: 2px; }
+.sp-count:hover, .sp-count[aria-expanded="true"] { background: var(--sunk); }
+.sp-count.bad { box-shadow: inset 2px 0 0 var(--thread); }
+.sp-runs { display: flex; flex-direction: column; margin: 0 0 4px 22px; padding-left: 6px; border-left: 1px solid var(--rule); }
+.sp-runs .sp-row { height: 26px; }
+.sp-run small { font-family: var(--font-mono); }
+.sp-run.full { height: auto; min-height: 30px; padding-top: 5px; padding-bottom: 5px; align-items: flex-start; }
+.sp-run.full span { white-space: normal; overflow-wrap: anywhere; }
+
+/* a run against its flow */
+.sp-diff { margin-top: 12px; padding: 10px; border-radius: 10px; background: var(--sunk); }
+.sp-diff p { margin: 0 0 6px; color: var(--muted); }
+.sp-diff ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sp-diff li { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+.sp-diff li > i { flex: none; width: 9px; height: 9px; border-radius: 50%; transform: translateY(1px); }
+.sp-diff i.ran, .sp-diff i.ghost { width: 14px; height: 0; border-radius: 0; background: none; transform: translateY(-4px); }
+.sp-diff i.ran { border-top: 2px solid var(--thread); }
+.sp-diff i.extra { background: transparent; box-shadow: inset 0 0 0 2px var(--pin1); }
+.sp-diff i.ghost { border-top: 2px dotted var(--muted); }
+
+/* when each step ran, across the run */
+.sp-wf { position: absolute; bottom: 0; height: 3px; border-radius: 1px; background: var(--faint); opacity: 0.45; pointer-events: none; }
+.sp-log li.on .sp-wf { background: var(--thread); opacity: 0.55; }
+.sp-log li.here .sp-wf { opacity: 1; }
+.sp-log li.db .sp-wf { background: var(--pin0); opacity: 0.6; }
+
+/* ---------- the plain views (src/views) share this one control ---------- */
+
+.reading { position: fixed; inset: 0; margin: auto; height: 1.5em; text-align: center; color: var(--muted); font-size: 15px; }
+.vm { position: fixed; z-index: 60; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-size: 14px; }
+.vm-button { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 13px; border: 0; border-radius: 17px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 500; box-shadow: 0 0 0 1px var(--rule), 0 6px 22px -12px rgb(0 0 0 / 0.4); }
+.vm-button:hover, .vm-button[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--faint), 0 6px 22px -12px rgb(0 0 0 / 0.4); }
+.vm-button svg { color: var(--muted); }
+.vm-list { width: 328px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 72px); overflow-y: auto; box-sizing: border-box; padding: 6px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--rule), 0 18px 50px -20px rgb(0 0 0 / 0.55); }
+.vm-list button { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: baseline; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; text-align: left; }
+.vm-list button:hover { background: var(--sunk); }
+.vm-list button b { font-weight: 500; white-space: nowrap; }
+.vm-list button span { color: var(--muted); font-size: 13px; }
+.vm-list button:not(:has(span)) { grid-template-columns: minmax(0, 1fr) auto; }
+.vm-list [aria-current="page"] { background: var(--panel); }
+.vm-list [aria-current="page"] b { font-weight: 650; }
+.vm-list kbd { font: inherit; font-size: 12px; color: var(--faint); }
+.vm-list hr { margin: 6px 10px; border: 0; border-top: 1px solid var(--rule); }
+.vm-list p { margin: 0; padding: 6px 10px 8px; color: var(--muted); font-size: 13px; }
+.vm-list p a { margin-left: 8px; color: var(--ink); text-decoration-color: var(--faint); }
+.vm-error { margin: 0; max-width: min(360px, calc(100vw - 24px)); padding: 9px 13px; border-radius: 12px; background: var(--surface); color: var(--thread); box-shadow: 0 0 0 1px var(--rule); }
