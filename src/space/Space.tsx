@@ -102,6 +102,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
   const model = useMemo(() => buildModel(index), [index])
   const order = useMemo(() => model.nodes.map((n) => n.i).sort((a, b) => model.nodes[b].ins.length + model.nodes[b].outs.length - model.nodes[a].ins.length - model.nodes[a].outs.length), [model])
   const dark = useTheme((s) => s.dark)
+  const paper = useTheme((s) => s.paper)
 
   const [query, setQuery] = useState('')
   const [role, setRole] = useState<Role>('all')
@@ -928,7 +929,7 @@ export function Space({ index, fn, orbit, flow, onSelect }: Props) {
     invalidate()
     // the web font may land after the first frame
     document.fonts?.ready.then(() => (s.widths.clear(), invalidate()))
-  }, [dark, invalidate])
+  }, [dark, paper, invalidate])
 
   // a new layout: everything glides from where it is to where it belongs, and the camera follows
   useEffect(() => {

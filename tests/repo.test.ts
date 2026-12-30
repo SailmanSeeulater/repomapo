@@ -261,6 +261,14 @@ if __name__ == "__main__":
     expect(used('jvm/src/A.java')).toContain('List')
   })
 
+  it('does not take a method of another language for one it cannot place', () => {
+    const index = read({
+      'api/app.py': 'def stamp(when):\n    return when.timestamp()\ndef tidy(x):\n    return x.straighten()\nclass Row:\n    def straighten(self): pass',
+      'web/clock.js': 'export class Clock { timestamp() { return 1 } }',
+    })
+    expect(links(index)).toEqual(['tidy > Row.straighten'])
+  })
+
   it('survives classes that go round in circles', () => {
     const index = read({
       'a.py': 'class Loop:\n    def __iter__(self): return Other()\n    def go(self):\n        for x in self:\n            for y in x:\n                y.go()\nclass Other:\n    def __iter__(self): return Loop()\nclass It:\n    def __iter__(self): return self\n    def __next__(self): return Loop()\ndef use():\n    for l in It():\n        l.go()\n',

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLA
 import type { Folder, Part, Thing } from '../../data/model'
 import { OTHER, plural, type Box } from './arch'
 import type { Data } from './App'
+import { isAway, sideClass, type Pick } from '../SideKey'
 import { layout, line, type Pt } from './layout'
 import { HOME, type Place } from './place'
 import { dbUse, titleOf, usesDb, type Story } from './story'
@@ -60,7 +61,7 @@ function insideHeight(x: Inside, w: number): number {
   return HEAD + (x.picks.length ? rowsOf(x.picks.length, w, PICK) * 36 + 12 : 0) + rowsOf(x.files.length, w, FILE) * 32 + rowsOf(x.functions.length, w, FUNC) * 50 + rowsOf(x.things.length, w, FUNC) * 50 + 12
 }
 
-export function Diagram({ data, open, story, now, jump }: { data: Data; open: string | null; story: Story | null; now: number; jump: Go }) {
+export function Diagram({ data, open, story, now, picked, jump }: { data: Data; open: string | null; story: Story | null; now: number; picked: Pick | null; jump: Go }) {
   const { arch } = data
   const frame = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<[number, number] | null>(null)
@@ -100,7 +101,7 @@ export function Diagram({ data, open, story, now, jump }: { data: Data; open: st
     if (open) return open === id && inside && b.kind !== 'db' ? insideHeight(inside, w) : w < 40 ? 92 : HEAD
     if (b.kind === 'in' || b.kind === 'db') return 52
     if (b.kind === 'side') return width < 900 ? 52 : 124
-    return w < 120 ? 44 : w < 200 ? 138 : w < 300 ? 122 : w < 420 ? 108 : 90
+    return w < 120 ? 44 : w < 260 ? 144 : w < 360 ? 126 : w < 420 ? 108 : 90
   }
   const active = story ? new Set(story.inside.keys()) : open ? new Set([open]) : null
   const laid = layout({ arch, width, room: room - 14, active, height, tight: story ? 22 : 30 })
@@ -184,7 +185,7 @@ export function Diagram({ data, open, story, now, jump }: { data: Data; open: st
     const wide = state === 'plain' || id === 'in' || id === 'db' || (id === 'side' && !used && open !== id && r.w > 400)
     const rows = used ? rowsIn(id) : null
     return (
-      <section key={id} className={`box ${b.kind} ${state}${here ? ' here' : ''}${r.w < 200 ? ' slim' : ''}${r.w < 40 ? ' post' : r.w < 120 ? ' tiny' : ''}${id === 'side' && width < 900 ? ' strip' : ''}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} onPointerEnter={() => setHover(id)} onPointerLeave={() => setHover(null)}>
+      <section key={id} className={`box ${b.kind} ${state}${here ? ' here' : ''}${r.w < 200 ? ' slim' : ''}${r.w < 40 ? ' post' : r.w < 120 ? ' tiny' : ''}${id === 'side' && width < 900 ? ' strip' : ''}${sideClass(b.side)}${b.kind === 'folder' && !story && !open && isAway(b.side ?? null, picked) ? ' away' : ''}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} onPointerEnter={() => setHover(id)} onPointerLeave={() => setHover(null)}>
         <Face still={id === 'db'} onClick={() => pick(b)} aria-expanded={open === id} onFocus={() => setHover(id)} onBlur={() => setHover(null)} title={state === 'idle' ? `Look inside ${b.name}` : undefined}>
           <strong>{b.name}</strong>
           {wide && role && <span className={story && id === 'in' && story.thing.kind === 'http' ? 'role mono' : 'role'}>{role}</span>}

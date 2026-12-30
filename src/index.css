@@ -24,6 +24,26 @@
   --pin0: #0a7b83;
   --pin1: #9a5a00;
   --pin2: #5a49d4;
+  /* What the two sides of an app can be coloured with, and what they are (src/theme.ts changes it).
+     An area is a tint of its colour on the background, so any of them goes with any background. */
+  --c-violet: #8a5cf5;
+  --c-blue: #2f7bf2;
+  --c-cyan: #10bfe8;
+  --c-teal: #08a383;
+  --c-green: #4fb53a;
+  --c-lime: #a9c41a;
+  --c-amber: #e0a010;
+  --c-orange: #ee6a1f;
+  --c-red: #e23d4d;
+  --c-pink: #e050c8;
+  --front-colour: var(--c-violet);
+  --back-colour: var(--c-amber);
+  --tint: 36%;
+  --tint-hover: 48%;
+  --front: color-mix(in srgb, var(--front-colour) var(--tint), var(--bg));
+  --front-hover: color-mix(in srgb, var(--front-colour) var(--tint-hover), var(--bg));
+  --back: color-mix(in srgb, var(--back-colour) var(--tint), var(--bg));
+  --back-hover: color-mix(in srgb, var(--back-colour) var(--tint-hover), var(--bg));
   --on-thread: #ffffff;
   --shadow: 0 1px 0 rgb(0 0 0 / 0.04), 0 24px 60px -30px rgb(0 0 0 / 0.35);
 }
@@ -44,6 +64,8 @@
     --pin0: #3ccad2;
     --pin1: #f2a93d;
     --pin2: #a295ff;
+    --tint: 30%;
+    --tint-hover: 40%;
     --on-thread: #160a0d;
     --shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 24px 60px -30px rgb(0 0 0 / 0.8);
     color-scheme: dark;
@@ -66,11 +88,22 @@
   --pin0: #3ccad2;
   --pin1: #f2a93d;
   --pin2: #a295ff;
+  --tint: 30%;
+  --tint-hover: 40%;
   --on-thread: #160a0d;
   --shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 24px 60px -30px rgb(0 0 0 / 0.8);
   color-scheme: dark;
 }
 :root[data-theme="light"] { color-scheme: light; }
+/* Other backgrounds. Each comes with data-theme set to light or dark, and changes what is grey there. */
+:root[data-paper="cream"] { --bg: #f8f0dc; --surface: #fcf9f2; --panel: #efe8d4; --sunk: #e9e1cd; --stage: #e5ddca; --ink: #231d12; --muted: #5f584b; --faint: #817a6b; --rule: #d9d1bf; --kw: #6b6557; --str: #2f5d3c; --thread: #c40f2b; }
+:root[data-paper="sage"] { --bg: #e4eee0; --surface: #f5f9f3; --panel: #dce6d8; --sunk: #d5dfd2; --stage: #d2dccf; --ink: #17201a; --muted: #505a51; --faint: #717b71; --rule: #c6d0c3; --kw: #5d665d; --str: #2f5d3c; --thread: #c40f2b; }
+:root[data-paper="sky"] { --bg: #dfebf7; --surface: #f3f7fc; --panel: #d7e3ef; --sunk: #d0dce8; --stage: #cdd9e5; --ink: #131d28; --muted: #4c5762; --faint: #6d7883; --rule: #c1cdd9; --kw: #58636e; --str: #2f5d3c; --thread: #c40f2b; }
+:root[data-paper="blush"] { --bg: #f9e5e5; --surface: #fdf5f5; --panel: #f1dddd; --sunk: #ead6d6; --stage: #e7d3d3; --ink: #271719; --muted: #625152; --faint: #837273; --rule: #dbc7c7; --kw: #6e5d5e; --str: #2f5d3c; --thread: #c40f2b; }
+:root[data-paper="navy"] { --bg: #0f182b; --surface: #1d2638; --panel: #192234; --sunk: #283042; --stage: #172032; --ink: #e6ecf7; --muted: #a6acba; --faint: #7f8695; --rule: #2f384a; --kw: #9097a5; --str: #8fc7a4; --thread: #ff7088; }
+:root[data-paper="forest"] { --bg: #0e1d16; --surface: #1c2b24; --panel: #18261f; --sunk: #27352e; --stage: #16251e; --ink: #e4f0e9; --muted: #a4b1aa; --faint: #7d8b84; --rule: #2e3d36; --kw: #8e9c95; --str: #8fc7a4; --thread: #ff7088; }
+:root[data-paper="plum"] { --bg: #211328; --surface: #2f2135; --panel: #2a1d31; --sunk: #392b40; --stage: #291b2f; --ink: #f3e8f6; --muted: #b4a8b8; --faint: #8e8293; --rule: #403347; --kw: #9f93a4; --str: #8fc7a4; --thread: #ff7088; }
+:root[data-paper="slate"] { --bg: #1c2228; --surface: #292f35; --panel: #252b31; --sunk: #34393f; --stage: #23292f; --ink: #e9edf1; --muted: #acb0b5; --faint: #878c91; --rule: #3b4046; --kw: #979ca1; --str: #8fc7a4; --thread: #ff7088; }
 
 @theme inline {
   --color-bg: var(--bg);
@@ -482,6 +515,31 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .vm-list [aria-current="page"] { background: var(--panel); }
 .vm-list [aria-current="page"] b { font-weight: 650; }
 .vm-list kbd { font: inherit; font-size: 12px; color: var(--faint); }
+.vm-list .fold { display: flex; align-items: center; gap: 5px; }
+.vm-list .fold b { flex: 1; }
+.vm-list .fold i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent); }
+.colours { display: grid; gap: 10px; padding: 4px 10px 10px; }
+.dots-row { display: grid; gap: 4px; }
+.dots-row > span { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink); }
+.dots-row em { font-style: normal; color: var(--muted); }
+.dots-row > div { display: flex; justify-content: space-between; margin: 0 -3px; }
+.vm-list .swatch { flex: none; display: block; width: 28px; height: 28px; padding: 0; border: 3px solid var(--surface); border-radius: 50%; background: var(--dot); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent); transition: scale 150ms; }
+.vm-list .swatch:hover { scale: 1.12; background: var(--dot); }
+.vm-list .swatch[aria-checked="true"] { outline: 2px solid var(--ink); outline-offset: -2px; }
+.vm-list .swatch:focus-visible { outline: 2px solid var(--thread); outline-offset: 0; }
+.swatch[data-paper="white"] { --dot: #ffffff; }
+.swatch[data-paper="black"] { --dot: #101010; }
+.swatch[data-paper="cream"] { --dot: #f8f0dc; }
+.swatch[data-paper="sage"] { --dot: #e4eee0; }
+.swatch[data-paper="sky"] { --dot: #dfebf7; }
+.swatch[data-paper="blush"] { --dot: #f9e5e5; }
+.swatch[data-paper="navy"] { --dot: #0f182b; }
+.swatch[data-paper="forest"] { --dot: #0e1d16; }
+.swatch[data-paper="plum"] { --dot: #211328; }
+.swatch[data-paper="slate"] { --dot: #1c2228; }
+.vm-list .colours p { display: grid; gap: 6px; padding: 0; }
+.vm-list .swap { display: block; width: fit-content; padding: 0; border-radius: 3px; font-size: 13px; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.vm-list .swap:hover { background: none; text-decoration-color: currentColor; }
 .vm-list hr { margin: 6px 10px; border: 0; border-top: 1px solid var(--rule); }
 .vm-list p { margin: 0; padding: 6px 10px 8px; color: var(--muted); font-size: 13px; }
 .vm-list p a { margin-left: 8px; color: var(--ink); text-decoration-color: var(--faint); }
@@ -503,6 +561,14 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .paste > div button { flex: none; height: 42px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ink); color: var(--bg); font: inherit; font-size: 15px; font-weight: 600; }
 .paste > div button:hover { opacity: 0.86; }
 .pasting .wrong { color: var(--thread); }
+/* What the colours of the two sides mean, on the map and in Layers. */
+.side-key { display: flex; gap: 6px; }
+.side-key button { height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--stage); color: var(--ink); font: inherit; font-size: 13px; font-weight: 550; white-space: nowrap; transition: background-color 150ms, opacity 150ms; }
+.side-key .on-front { background: var(--front); }
+.side-key .on-back { background: var(--back); }
+.side-key button:hover { box-shadow: inset 0 0 0 1px var(--faint); }
+.side-key button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.side-key:has([aria-pressed="true"]) button[aria-pressed="false"]:not(:hover) { opacity: 0.55; }
 .token { font-size: 14px; text-align: left; }
 .pasting p { margin: 0; color: var(--muted); line-height: 1.45; }
 .paste > div button:disabled { opacity: 0.5; }

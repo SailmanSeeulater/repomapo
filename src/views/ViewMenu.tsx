@@ -3,15 +3,16 @@ import { Go } from '../nav'
 import { useTheme } from '../theme'
 import type { View } from '../url'
 import { PLAIN, type PlainView } from './links'
+import { Colours } from './Colours'
 import { useStill } from './still'
 
 /** The one control every plain view shares: which view, and everything that is not about the code itself. */
-export function ViewMenu({ view, onView, onSearch, onOpen, error }: { view: PlainView; onView(v: PlainView): void; onSearch(): void; onOpen(): void; error: string | null }) {
+export function ViewMenu({ view, onView, onSearch, onOpen, sided, error }: { view: PlainView; onView(v: PlainView): void; onSearch(): void; onOpen(): void; /** The repo on screen has a frontend and a backend. */ sided: boolean; error: string | null }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  const dark = useTheme((s) => s.dark)
-  const setTheme = useTheme((s) => s.set)
+  const [colours, setColours] = useState(false)
+  const sides = useTheme((s) => s.sides)
   const { still, setStill } = useStill()
 
   useEffect(() => {
@@ -36,7 +37,7 @@ export function ViewMenu({ view, onView, onSearch, onOpen, error }: { view: Plai
     if (!open || e.metaKey || e.ctrlKey || e.altKey) return
     if (e.key === 'Escape') close()()
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const all = [...root.current!.querySelectorAll<HTMLElement>('.vm-list button, .vm-list a')]
+      const all = [...root.current!.querySelectorAll<HTMLElement>('.vm-list button:not([tabindex="-1"]), .vm-list a')]
       const at = all.indexOf(document.activeElement as HTMLElement)
       all[(at + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus()
     } else if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
@@ -73,9 +74,13 @@ export function ViewMenu({ view, onView, onSearch, onOpen, error }: { view: Plai
           <button type="button" onClick={close(onOpen)}>
             <b>Open another repo</b>
           </button>
-          <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')}>
-            <b>{dark ? 'Light' : 'Dark'} colours</b>
+          <button type="button" className="fold" aria-expanded={colours} onClick={() => setColours(!colours)}>
+            <b>Colours</b>
+            {['var(--bg)', `var(--c-${sides.front})`, `var(--c-${sides.back})`].map((c) => (
+              <i key={c} style={{ background: c }} />
+            ))}
           </button>
+          {colours && <Colours sided={sided} />}
           {view === 'home' && (
             <button type="button" aria-pressed={still} onClick={() => setStill(!still)}>
               <b>{still ? 'Let the map float' : 'Hold the map still'}</b>

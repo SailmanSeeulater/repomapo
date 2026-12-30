@@ -238,7 +238,7 @@ export default function App() {
     return (
       <NavContext.Provider value={nav}>
         {shown && model?.index === shown ? <PlainViews key={shown.source} view={plain} model={model} onRepo={toRepo} onAsk={() => setAsking(true)} /> : <p className="reading" role="status">Reading the code</p>}
-        <ViewMenu view={plain} onView={toPlain} onSearch={() => setSearching(true)} onOpen={() => setAsking(true)} error={error} />
+        <ViewMenu sided={!!model?.sided} view={plain} onView={toPlain} onSearch={() => setSearching(true)} onOpen={() => setAsking(true)} error={error} />
         {extras}
       </NavContext.Provider>
     )

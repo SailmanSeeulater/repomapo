@@ -95,6 +95,7 @@ export function linkModules(files: { ir: Mod; lines: string[] }[], settings: Set
   const stats = { calls: 0, linked: 0, guessed: 0 }
   const symbols: RawSymbol[] = []
   const ids = new Set<string>()
+  /** By language too: Python does not call into JavaScript. */
   const byName = new Map<string, Set<RawSymbol>>()
   const find = finder(files.map((f) => f.ir), settings)
   let mode: 'ask' | 'learn' | 'write' = 'ask'
@@ -250,7 +251,10 @@ export function linkModules(files: { ir: Mod; lines: string[] }[], settings: Set
     if (had) return had
     const s = symbol(`${sc.tag}${quote(d.n)}().`, d.n, d.kind, sc.mo.no, d.p, d.body)
     fnSyms.set(d, s)
-    if (d.kind === 'method' && !d.bare) (byName.get(d.n) ?? byName.set(d.n, new Set()).get(d.n)!).add(s)
+    if (d.kind === 'method' && !d.bare) {
+      const key = `${sc.mo.d.lang} ${d.n}`
+      ;(byName.get(key) ?? byName.set(key, new Set()).get(key)!).add(s)
+    }
     return s
   }
   const closure = (d: Fn, sc: Sc, self?: V, cls?: Cl): Fu => {
@@ -1284,7 +1288,7 @@ export function linkModules(files: { ir: Mod; lines: string[] }[], settings: Set
     }
     // on something unknown: only when there is just one method it can be
     if (f.k === 'get' && !o && p && !/\.[mc]?tsx?$/.test(sc.mo.d.path) && f.n.length > 5 && !COMMON.has(f.n)) {
-      const only = byName.get(f.n)
+      const only = byName.get(`${sc.mo.d.lang} ${f.n}`)
       if (only?.size === 1) {
         if (mode === 'write') stats.guessed++
         emit([...only][0], no, p)
