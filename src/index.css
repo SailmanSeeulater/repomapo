@@ -38,12 +38,21 @@
   --c-pink: #e050c8;
   --front-colour: var(--c-violet);
   --back-colour: var(--c-amber);
+  --data-colour: var(--c-teal);
+  --logic-colour: var(--c-cyan);
+  --helpers-colour: var(--c-red);
   --tint: 36%;
   --tint-hover: 48%;
   --front: color-mix(in srgb, var(--front-colour) var(--tint), var(--bg));
   --front-hover: color-mix(in srgb, var(--front-colour) var(--tint-hover), var(--bg));
   --back: color-mix(in srgb, var(--back-colour) var(--tint), var(--bg));
   --back-hover: color-mix(in srgb, var(--back-colour) var(--tint-hover), var(--bg));
+  --data: color-mix(in srgb, var(--data-colour) var(--tint), var(--bg));
+  --data-hover: color-mix(in srgb, var(--data-colour) var(--tint-hover), var(--bg));
+  --logic: color-mix(in srgb, var(--logic-colour) var(--tint), var(--bg));
+  --logic-hover: color-mix(in srgb, var(--logic-colour) var(--tint-hover), var(--bg));
+  --helpers: color-mix(in srgb, var(--helpers-colour) var(--tint), var(--bg));
+  --helpers-hover: color-mix(in srgb, var(--helpers-colour) var(--tint-hover), var(--bg));
   --on-thread: #ffffff;
   --shadow: 0 1px 0 rgb(0 0 0 / 0.04), 0 24px 60px -30px rgb(0 0 0 / 0.35);
 }
@@ -506,6 +515,17 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .vm-button { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 13px; border: 0; border-radius: 17px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 500; box-shadow: 0 0 0 1px var(--rule), 0 6px 22px -12px rgb(0 0 0 / 0.4); }
 .vm-button:hover, .vm-button[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--faint), 0 6px 22px -12px rgb(0 0 0 / 0.4); }
 .vm-button svg { color: var(--muted); }
+.vm-row { position: relative; display: flex; gap: 8px; }
+.vm-button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.vm-button[aria-pressed="true"] svg { color: inherit; }
+@media (max-width: 559px) {
+  .vm-row { gap: 6px; }
+  .vm-row span { display: none; }
+  .vm-row .vm-button:has(span) { justify-content: center; width: 34px; padding: 0; }
+  .vm-row .halves { position: absolute; right: 0; bottom: 40px; }
+}
+/* the button that holds the map still and the menu are to the right of it */
+@media (max-width: 559px) { main > .tone-key { flex-wrap: wrap; gap: 5px; max-width: calc(100vw - 150px); } main > .tone-key button { padding-inline: 9px; } }
 .vm-list { width: 328px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 72px); overflow-y: auto; box-sizing: border-box; padding: 6px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--rule), 0 18px 50px -20px rgb(0 0 0 / 0.55); }
 .vm-list button { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; align-items: baseline; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; text-align: left; }
 .vm-list button:hover { background: var(--sunk); }
@@ -519,10 +539,12 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .vm-list .fold b { flex: 1; }
 .vm-list .fold i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent); }
 .colours { display: grid; gap: 10px; padding: 4px 10px 10px; }
-.dots-row { display: grid; gap: 4px; }
-.dots-row > span { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink); }
-.dots-row em { font-style: normal; color: var(--muted); }
-.dots-row > div { display: flex; justify-content: space-between; margin: 0 -3px; }
+.colours > span { display: flex; justify-content: space-between; margin-bottom: -6px; font-size: 13px; color: var(--ink); }
+.colours em { font-style: normal; color: var(--muted); }
+.colours .dots { display: flex; justify-content: space-between; margin: 0 -3px; }
+.colours .which { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.vm-list .which button { display: block; width: auto; height: 28px; padding: 0 11px; border-radius: 14px; background: var(--tone); font-size: 13px; font-weight: 550; }
+.vm-list .which button[aria-checked="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .vm-list .swatch { flex: none; display: block; width: 28px; height: 28px; padding: 0; border: 3px solid var(--surface); border-radius: 50%; background: var(--dot); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 22%, transparent); transition: scale 150ms; }
 .vm-list .swatch:hover { scale: 1.12; background: var(--dot); }
 .vm-list .swatch[aria-checked="true"] { outline: 2px solid var(--ink); outline-offset: -2px; }
@@ -537,9 +559,7 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .swatch[data-paper="forest"] { --dot: #0e1d16; }
 .swatch[data-paper="plum"] { --dot: #211328; }
 .swatch[data-paper="slate"] { --dot: #1c2228; }
-.vm-list .colours p { display: grid; gap: 6px; padding: 0; }
-.vm-list .swap { display: block; width: fit-content; padding: 0; border-radius: 3px; font-size: 13px; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
-.vm-list .swap:hover { background: none; text-decoration-color: currentColor; }
+.vm-list .colours p { padding: 0; }
 .vm-list hr { margin: 6px 10px; border: 0; border-top: 1px solid var(--rule); }
 .vm-list p { margin: 0; padding: 6px 10px 8px; color: var(--muted); font-size: 13px; }
 .vm-list p a { margin-left: 8px; color: var(--ink); text-decoration-color: var(--faint); }
@@ -561,14 +581,33 @@ button.sp-rest { border: 0; background: none; font: inherit; height: 28px; text-
 .paste > div button { flex: none; height: 42px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ink); color: var(--bg); font: inherit; font-size: 15px; font-weight: 600; }
 .paste > div button:hover { opacity: 0.86; }
 .pasting .wrong { color: var(--thread); }
-/* What the colours of the two sides mean, on the map and in Layers. */
-.side-key { display: flex; gap: 6px; }
-.side-key button { height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--stage); color: var(--ink); font: inherit; font-size: 13px; font-weight: 550; white-space: nowrap; transition: background-color 150ms, opacity 150ms; }
-.side-key .on-front { background: var(--front); }
-.side-key .on-back { background: var(--back); }
-.side-key button:hover { box-shadow: inset 0 0 0 1px var(--faint); }
-.side-key button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.side-key:has([aria-pressed="true"]) button[aria-pressed="false"]:not(:hover) { opacity: 0.55; }
+/* ---------- every key, and a word on what just happened ---------- */
+.keys { margin-block: auto; width: min(440px, calc(100vw - 28px)); max-height: calc(100dvh - 24px); overflow-y: auto; outline: none; }
+.keys section + section { margin-top: 16px; }
+.keys h3 { margin: 0 0 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.keys dl { margin: 0; }
+.keys dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 3.5px 0; font-size: 14px; }
+.keys dd { margin: 0; flex: none; }
+.keys kbd { display: inline-block; min-width: 26px; box-sizing: border-box; padding: 2px 8px; border-radius: 7px; background: var(--sunk); font: inherit; font-size: 13px; text-align: center; white-space: pre; }
+@media (hover: none) and (pointer: coarse) { .vm-list .for-keys, .vm-list kbd { display: none !important; } }
+.said { position: fixed; z-index: 70; left: 50%; bottom: 62px; translate: -50% 0; max-width: calc(100vw - 32px); margin: 0; padding: 9px 16px; border-radius: 18px; background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 500; pointer-events: none; animation: said 180ms ease-out; }
+.said:empty { display: none; }
+@keyframes said { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .said { animation: none; } }
+/* An area's colour: what it is on the map, in Layers and in the key. */
+.on-front { --tone: var(--front); --tone-hover: var(--front-hover); }
+.on-back { --tone: var(--back); --tone-hover: var(--back-hover); }
+.on-data { --tone: var(--data); --tone-hover: var(--data-hover); }
+.on-logic { --tone: var(--logic); --tone-hover: var(--logic-hover); }
+.on-helpers { --tone: var(--helpers); --tone-hover: var(--helpers-hover); }
+/* What the colours mean, on the map and in Layers. */
+.tone-key { display: flex; gap: 6px; }
+.tone-key button { height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--stage); color: var(--ink); font: inherit; font-size: 13px; font-weight: 550; white-space: nowrap; transition: background-color 150ms, opacity 150ms; }
+.tone-key [class^="on-"] { background: var(--tone); }
+.tone-key button:hover { box-shadow: inset 0 0 0 1px var(--faint); }
+.tone-key button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.tone-key:has([aria-pressed="true"]) button[aria-pressed="false"]:not(:hover) { opacity: 0.55; }
+.paste .forget { color: var(--muted); }
 .token { font-size: 14px; text-align: left; }
 .pasting p { margin: 0; color: var(--muted); line-height: 1.45; }
 .paste > div button:disabled { opacity: 0.5; }

@@ -5,7 +5,7 @@ import { Diagram, type Go } from './Diagram'
 import { CodePanel } from './CodePanel'
 import { HOME, usePlace, type Place } from './place'
 import { storyOf, tell, titleOf } from './story'
-import { SideKey, type Pick } from '../SideKey'
+import { ToneKey, type Pick } from '../ToneKey'
 import './style.css'
 
 export interface Data {
@@ -16,6 +16,9 @@ export interface Data {
   nameOf: Map<string, string>
   things: Map<string, Thing>
 }
+/** What the colours go by, as the end of a sentence. */
+const BY = { sides: ', coloured by the side of the app it is on', jobs: ', coloured by what it is for', groups: ', and folders that work together share a colour' }
+
 function prepare(model: Model): Data {
   const byName = new Map<string, Part>()
   const nameOf = new Map<string, string>()
@@ -119,7 +122,7 @@ function Page({ data }: { data: Data }) {
           ) : (
             <>
               <h1>How {model.repo} works</h1>
-              <p className="sub">Each box is a folder of code{model.sided ? ', coloured by the side of the app it is on' : ''}. Work comes in at the top and is handed down{arch.boxes.has('db') ? ' to the database' : ''}. Click a box to look inside.</p>
+              <p className="sub">Each box is a folder of code{model.by ? BY[model.by] : ''}. Work comes in at the top and is handed down{arch.boxes.has('db') ? ' to the database' : ''}. Click a box to look inside.</p>
               <div className="see">
                 <span id="see">{model.stats.runs ? 'See it happen:' : 'Follow one:'}</span>
                 {examples(model).map((t, i) => (
@@ -129,7 +132,7 @@ function Page({ data }: { data: Data }) {
                   </button>
                 ))}
                 <button className="btn quiet" onClick={() => go({ ...HOME, open: ['in'] })}>More</button>
-                {model.sided && <SideKey folders={[...arch.boxes.values()].filter((b) => b.kind === 'folder').flatMap((b) => b.folders)} picked={picked} onPick={setPicked} />}
+                {model.by && <ToneKey meanings={model.key} looks={[...arch.boxes.values()].filter((b) => b.kind === 'folder').flatMap((b) => b.folders)} picked={picked} onPick={setPicked} />}
               </div>
             </>
           )}

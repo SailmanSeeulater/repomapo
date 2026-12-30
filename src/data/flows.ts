@@ -46,10 +46,13 @@ function enclosingType(index: Index, s: Sym): Sym | null {
   return p ?? null
 }
 
+/** An address written as a pattern, the way it is read: users/(?P<id>\d+)/? is users/{id}. */
+const plainAddress = (label: string) => label.replace(/\(\?P?<(\w+)>(?:[^()]|\([^()]*\))*\)/g, '{$1}').replace(/(\S)\/\?\$?$/, '$1')
+
 /** What sets a function off, read from its annotations and its name; null when the source does not say. */
 export function trigger(index: Index, s: Sym): { kind: EntryKind; label: string } | null {
   // the reader saw it handed to a router, a timer or the like
-  if (s.on) return { kind: s.on[0] as EntryKind, label: s.on[1] }
+  if (s.on) return { kind: s.on[0] as EntryKind, label: s.on[0] === 'http' ? plainAddress(s.on[1]) : s.on[1] }
   if (!/\.(java|kt)$/.test(index.files[s.def.file].path)) return s.name === 'main' ? { kind: 'start', label: 'main' } : null
   const notes = annotationsOf(index, s)
   const spring = /@(Get|Post|Put|Delete|Patch|Request)Mapping\b(?:\s*\(([^)]*)\))?/.exec(notes)

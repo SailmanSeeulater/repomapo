@@ -10,13 +10,16 @@ import { useTheme } from './theme'
 import { ThreadView, type ThreadsLink } from './threads/ThreadView'
 import { modelOf, type Model } from './data/model'
 import { Forming } from './repo/Forming'
-import { Told } from './repo/github'
 import { openRepo, type Progress } from './repo/open'
 import { OpenRepo } from './repo/Paste'
+import { parseRepo, repoKey, Told } from './repo/github'
+import { remember } from './repo/recent'
 import type { Index, Sym } from './types'
 import { readLink, writeLink, type Link, type View } from './url'
 import { hashTo, isPlain, PLAIN, thingIn, type PlainView } from './views/links'
 import { PlainViews } from './views/PlainViews'
+import { forPage } from './views/keys'
+import { Shortcuts } from './views/Shortcuts'
 import { ViewMenu } from './views/ViewMenu'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -40,6 +43,17 @@ export default function App() {
   const [progress, setProgress] = useState<Progress | null>(null)
   const dark = useTheme((s) => s.dark)
   const setTheme = useTheme((s) => s.set)
+  const flip = useTheme((s) => s.flip)
+  /** The list of every key there is. */
+  const [helping, setHelping] = useState(false)
+  /** A short word on what just happened; the number makes the same words news again. */
+  const [note, setNote] = useState<{ text: string; n: number } | null>(null)
+  const say = (text: string) => setNote((was) => ({ text, n: (was?.n ?? 0) + 1 }))
+  useEffect(() => {
+    if (!note) return
+    const id = setTimeout(() => setNote(null), 2600)
+    return () => clearTimeout(id)
+  }, [note])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -166,17 +180,57 @@ export default function App() {
     window.scrollTo(0, 0)
     setLink(full)
   }
+  const copyLink = async () => {
+    // a file from this computer has no address that would open it again
+    if (picked) return say('This came from a file on your computer, so there is no link to it')
+    try {
+      await navigator.clipboard.writeText(location.href)
+      say('Link copied')
+    } catch {
+      say('The link could not be copied. It is in the address bar.')
+    }
+  }
   const plainKeys = useRef((_: KeyboardEvent) => {})
   plainKeys.current = (e) => {
-    if (!plain || searching || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest('input,textarea,select')) return
-    const to = PLAIN[Number(e.key) - 1]
-    if (to && to.view !== plain) toPlain(to.view)
+    if (!plain || searching || asking || helping || e.repeat || !forPage(e)) return
+    const to = PLAIN[Number(e.key) - 1], key = e.key.toLowerCase()
+    if (to) return void (to.view !== plain && toPlain(to.view))
+    if (key === '?') setHelping(true)
+    else if (key === 'o') setAsking(true)
+    else if (key === 'd') flip()
+    else if (key === 'c') copyLink()
+    // the map and the list have a field of their own for this
+    else if (key === '/' && plain !== 'home' && plain !== 'list') setSearching(true)
+    else return
+    e.preventDefault()
   }
   useEffect(() => {
     const on = (e: KeyboardEvent) => plainKeys.current(e)
     addEventListener('keydown', on)
     return () => removeEventListener('keydown', on)
   }, [])
+  // a link to a repo, pasted anywhere but in a field, opens it
+  const pasted = useRef((_: ClipboardEvent) => {})
+  pasted.current = (e) => {
+    const text = e.clipboardData?.getData('text').trim() ?? ''
+    if (asking || searching || (e.target as Element).closest?.('input,textarea,[contenteditable]') || !/^(https?:\/\/|git@)?(www\.)?github\.com[/:]/i.test(text)) return
+    const ref = parseRepo(text)
+    if (!ref) return
+    e.preventDefault()
+    setHelping(false)
+    toRepo(repoKey(ref))
+  }
+  useEffect(() => {
+    const on = (e: ClipboardEvent) => pasted.current(e)
+    addEventListener('paste', on)
+    return () => removeEventListener('paste', on)
+  }, [])
+  // only one that could be read is worth going back to
+  useEffect(() => {
+    // right after another one is asked for, the last one is still here
+    const from = index?.meta.from?.url.toLowerCase().replace('https://github.com/', '')
+    if (from && link.repo && !error && (link.repo.toLowerCase() + '/').startsWith(from + '/')) remember(link.repo)
+  }, [index, link.repo, error])
   useEffect(() => {
     if (!plain) document.title = 'repomapo'
   }, [plain])
@@ -225,6 +279,10 @@ export default function App() {
       <input ref={picker} type="file" accept="application/json,.json" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
       {asking && <OpenRepo onRepo={toRepo} onFile={() => picker.current?.click()} onClose={() => setAsking(false)} />}
       {searching && <Palette index={shown} view={link.view} onClose={() => setSearching(false)} />}
+      {helping && <Shortcuts onClose={() => setHelping(false)} />}
+      <p key={note?.n} role="status" className="said">
+        {note?.text}
+      </p>
     </>
   )
   if (link.repo && !(shown && (!plain || model?.index === shown)))
@@ -238,7 +296,7 @@ export default function App() {
     return (
       <NavContext.Provider value={nav}>
         {shown && model?.index === shown ? <PlainViews key={shown.source} view={plain} model={model} onRepo={toRepo} onAsk={() => setAsking(true)} /> : <p className="reading" role="status">Reading the code</p>}
-        <ViewMenu sided={!!model?.sided} view={plain} onView={toPlain} onSearch={() => setSearching(true)} onOpen={() => setAsking(true)} error={error} />
+        <ViewMenu meanings={model?.key ?? []} view={plain} onView={toPlain} onSearch={() => setSearching(true)} onOpen={() => setAsking(true)} onCopy={copyLink} onHelp={() => setHelping(true)} error={error} />
         {extras}
       </NavContext.Provider>
     )

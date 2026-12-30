@@ -7,9 +7,8 @@ try {
     root.dataset.theme = kept('theme')
     if (/^[a-z]+$/.test(kept('paper'))) root.dataset.paper = kept('paper')
   }
-  var sides = /^([a-z]+),([a-z]+)$/.exec(kept('sides'))
-  if (sides) {
-    root.style.setProperty('--front-colour', 'var(--c-' + sides[1] + ')')
-    root.style.setProperty('--back-colour', 'var(--c-' + sides[2] + ')')
-  }
+  if (/^[a-z]+(,[a-z]+){1,4}$/.test(kept('sides')))
+    kept('sides').split(',').forEach(function (colour, i) {
+      root.style.setProperty('--' + ['front', 'back', 'data', 'logic', 'helpers'][i] + '-colour', 'var(--c-' + colour + ')')
+    })
 } catch (e) { /* storage is off */ }

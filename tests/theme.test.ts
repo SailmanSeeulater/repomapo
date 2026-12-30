@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { COLOURS, PAPERS, type Paper } from '../src/theme'
+import { COLOURS, PAPERS, USUAL, type Paper } from '../src/theme'
 
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
 /** The tokens of one block of the stylesheet. */
@@ -52,28 +52,37 @@ describe('a choice of colours', () => {
     const one = page({})
     const { useTheme } = await import('../src/theme')
     useTheme.getState().setPaper('navy')
-    useTheme.getState().setSide('front', 'teal')
+    useTheme.getState().setTone('front', 'teal')
     expect(one.data).toEqual({ theme: 'dark', paper: 'navy' })
-    expect(one.kept).toEqual({ 'repomapo-theme': 'dark', 'repomapo-paper': 'navy', 'repomapo-sides': 'teal,amber' })
+    expect(one.kept).toEqual({ 'repomapo-theme': 'dark', 'repomapo-paper': 'navy', 'repomapo-sides': 'teal,amber,violet,cyan,red' })
     // the script in the page's head and the app have to agree
     const early = page({ ...one.kept })
     new Function(readFileSync(new URL('../public/theme.js', import.meta.url), 'utf8'))()
-    expect([early.data, early.props]).toEqual([one.data, { '--front-colour': 'var(--c-teal)', '--back-colour': 'var(--c-amber)' }])
+    expect([early.data, early.props]).toEqual([one.data, { '--front-colour': 'var(--c-teal)', '--back-colour': 'var(--c-amber)', '--data-colour': 'var(--c-violet)', '--logic-colour': 'var(--c-cyan)', '--helpers-colour': 'var(--c-red)' }])
     vi.resetModules()
     const again = (await import('../src/theme')).useTheme.getState()
-    expect([again.paper, again.dark, again.sides]).toEqual(['navy', true, { front: 'teal', back: 'amber' }])
+    expect([again.paper, again.dark, again.tones]).toEqual(['navy', true, { front: 'teal', back: 'amber', data: 'violet', logic: 'cyan', helpers: 'red' }])
     again.set('light')
     expect(early.data).toEqual({ theme: 'light' })
   })
-  it('never gives both sides the same colour: they trade', async () => {
+  it('never gives two the same colour: they trade', async () => {
     page({})
     const { useTheme } = await import('../src/theme')
-    useTheme.getState().setSide('front', 'amber')
-    expect(useTheme.getState().sides).toEqual({ front: 'amber', back: 'violet' })
+    useTheme.getState().setTone('front', 'amber')
+    expect(useTheme.getState().tones).toEqual({ ...USUAL, front: 'amber', back: 'violet' })
   })
   it('falls back to the usual one when what was kept makes no sense', async () => {
     page({ 'repomapo-theme': 'light', 'repomapo-paper': 'constructor', 'repomapo-sides': 'mud,mud' })
     const { useTheme } = await import('../src/theme')
-    expect([useTheme.getState().paper, useTheme.getState().sides]).toEqual([null, { front: 'violet', back: 'amber' }])
+    expect([useTheme.getState().paper, useTheme.getState().tones]).toEqual([null, USUAL])
+  })
+  it('keeps the two that were chosen before there were five', async () => {
+    for (const kept of ['pink,blue', 'teal,cyan', 'red,teal', 'amber,violet']) {
+      vi.resetModules()
+      page({ 'repomapo-sides': kept })
+      const { tones } = (await import('../src/theme')).useTheme.getState()
+      expect([tones.front, tones.back].join()).toBe(kept)
+      expect(new Set(Object.values(tones)).size).toBe(5)
+    }
   })
 })

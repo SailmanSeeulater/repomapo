@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Side } from './data/sides'
+import { TONES, type Tone } from './data/tones'
 
 /** 'auto' follows the system; the other two are a choice kept in this browser. */
 export type Theme = 'auto' | 'light' | 'dark'
@@ -7,11 +7,12 @@ export type Theme = 'auto' | 'light' | 'dark'
 /** Backgrounds besides plain white and black. Each is a palette in index.css, made for light or dark. */
 export const PAPERS = { cream: 'light', sage: 'light', sky: 'light', blush: 'light', navy: 'dark', forest: 'dark', plum: 'dark', slate: 'dark' } as const
 export type Paper = keyof typeof PAPERS
-/** What either side of an app can be coloured with: --c-violet and so on in index.css. */
+/** What an area can be coloured with: --c-violet and so on in index.css. */
 export const COLOURS = ['violet', 'blue', 'cyan', 'teal', 'green', 'lime', 'amber', 'orange', 'red', 'pink'] as const
 export type Colour = (typeof COLOURS)[number]
-export type Sides = Record<Side, Colour>
-export const USUAL: Sides = { front: 'violet', back: 'amber' }
+export type Tones = Record<Tone, Colour>
+/** The five that are easiest to tell apart, also for those who see fewer colours. */
+export const USUAL: Tones = { front: 'violet', back: 'amber', data: 'teal', logic: 'cyan', helpers: 'red' }
 
 const read = (key: string): string | null => {
   try {
@@ -37,60 +38,75 @@ const storedPaper = (): Paper | null => {
   const p = read('paper')
   return p && Object.hasOwn(PAPERS, p) && PAPERS[p as Paper] === storedTheme() ? (p as Paper) : null
 }
-const storedSides = (): Sides => {
-  const [front, back] = (read('sides') ?? '').split(',') as Colour[]
-  return COLOURS.includes(front) && COLOURS.includes(back) && front !== back ? { front, back } : USUAL
+const storedTones = (): Tones => {
+  const kept = (read('sides') ?? '').split(',') as Colour[]
+  if (kept.length < 2 || kept.length > TONES.length || new Set(kept).size !== kept.length || !kept.every((c) => COLOURS.includes(c))) return USUAL
+  // what was kept when there were only two: the others get theirs, or one that is left when it is taken
+  const out = {} as Tones, taken = new Set<Colour>(kept), spare = [...COLOURS].filter((c) => !kept.includes(c) && !Object.values(USUAL).slice(2).includes(c))
+  TONES.forEach((t, i) => {
+    out[t] = kept[i] ?? (taken.has(USUAL[t]) ? spare.shift()! : USUAL[t])
+    taken.add(out[t])
+  })
+  return out
 }
 const systemDark = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
 const isDark = (t: Theme) => (t === 'auto' ? systemDark() : t === 'dark')
 
 /** Puts the choice on the page. public/theme.js does the same before the first paint; keep the two in step. */
-function show(theme: Theme, paper: Paper | null, sides: Sides) {
+function show(theme: Theme, paper: Paper | null, tones: Tones) {
   const root = document.documentElement
   if (theme === 'auto') delete root.dataset.theme
   else root.dataset.theme = theme
   if (paper) root.dataset.paper = paper
   else delete root.dataset.paper
-  for (const side of ['front', 'back'] as const) root.style.setProperty(`--${side}-colour`, `var(--c-${sides[side]})`)
+  for (const t of TONES) root.style.setProperty(`--${t}-colour`, `var(--c-${tones[t]})`)
 }
 
 interface ThemeState {
   theme: Theme
   paper: Paper | null
-  sides: Sides
+  tones: Tones
   /** What is on screen right now, whichever way it was chosen. */
   dark: boolean
   /** Plain white or black, or whichever the system asks for. */
   set(theme: Theme): void
   setPaper(paper: Paper): void
-  /** Gives a side a colour; when the other side has it, the two trade. */
-  setSide(side: Side, colour: Colour): void
+  /** From light to dark or back, to the background last used there. */
+  flip(): void
+  /** Gives one a colour; when another has it, the two trade. */
+  setTone(tone: Tone, colour: Colour): void
 }
 
 export const useTheme = create<ThemeState>((set, get) => {
+  const lately: { light?: Paper; dark?: Paper } = {}
   const look = (theme: Theme, paper: Paper | null) => {
     keep('theme', theme === 'auto' ? null : theme)
     keep('paper', paper)
-    show(theme, paper, get().sides)
+    show(theme, paper, get().tones)
     set({ theme, paper, dark: isDark(theme) })
   }
   return {
     theme: storedTheme(),
     paper: storedPaper(),
-    sides: storedSides(),
+    tones: storedTones(),
     dark: isDark(storedTheme()),
     set: (theme) => look(theme, null),
     setPaper: (paper) => look(PAPERS[paper], paper),
-    setSide: (side, colour) => {
-      const had = get().sides, other = side === 'front' ? 'back' : 'front'
-      const sides = { ...had, [side]: colour, ...(had[other] === colour ? { [other]: had[side] } : {}) }
-      keep('sides', `${sides.front},${sides.back}`)
-      show(get().theme, get().paper, sides)
-      set({ sides })
+    flip: () => {
+      const { dark, paper } = get(), to = dark ? 'light' : 'dark'
+      lately[dark ? 'dark' : 'light'] = paper ?? undefined
+      look(to, lately[to] ?? null)
+    },
+    setTone: (tone, colour) => {
+      const had = get().tones, other = TONES.find((t) => had[t] === colour)
+      const tones = { ...had, ...(other ? { [other]: had[tone] } : {}), [tone]: colour }
+      keep('sides', TONES.map((t) => tones[t]).join(','))
+      show(get().theme, get().paper, tones)
+      set({ tones })
     },
   }
 })
 
-if (typeof document !== 'undefined') show(storedTheme(), storedPaper(), storedSides())
+if (typeof document !== 'undefined') show(storedTheme(), storedPaper(), storedTones())
 if (typeof matchMedia === 'function')
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => useTheme.setState((s) => ({ dark: isDark(s.theme) })))

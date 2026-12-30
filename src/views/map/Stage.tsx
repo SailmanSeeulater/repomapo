@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Folder, Model, Part } from '../../data/model'
-import { SIDES } from '../../data/sides'
+import { halvesOn, split } from './halves'
+import type { Meaning } from '../../data/tones'
 import { ceiling, homes, N, nameFor, outline, road, tripLayout, type Box, type Pt, type Region, type Ring, type Size } from './geometry'
 import { arrange, placesOn } from './places'
 import { handed, Sky } from './sky'
 import type { Trip } from './trip'
-import { isAway, sideClass, type Pick } from '../SideKey'
+import { forPage, toward } from '../keys'
+import { bandsOf, isAway, saidOf, toneClass, type Look, type Pick } from '../ToneKey'
 
 interface Cam { x: number; y: number; k: number }
 /** Everything that glides: where the camera is, and the outline, name and strength of each region. */
@@ -13,6 +15,11 @@ interface Live { cam: Cam; rings: Map<string, Ring>; names: Map<string, Pt>; see
 
 export interface StageProps {
   model: Model
+  /** The map split into a frontend and a backend. */
+  halves: boolean
+  /** The colours of each folder, and what they stand for. */
+  looks: Map<string, Look>
+  meanings: Meaning[]
   size: Size
   /** Where the map may lie at rest. */
   land: Box
@@ -40,6 +47,8 @@ export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** Zoomed in this far, regions show what is in them. */
 const NEAR = 1.6
 const FAR = 7
+/** How long the map stays at rest after the pointer has left a folder, in ms. */
+const LINGER = 700
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
 const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
 const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b)
@@ -66,17 +75,31 @@ const fitted = (b: Box, room: Box, most: number): Cam => {
   return { k, x: room.x + room.w / 2 - (b.x + b.w / 2) * k, y: room.y + room.h / 2 - (b.y + b.h / 2) * k }
 }
 
-export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, step, notes, picked, onFolder, onStop, onFn, onMoved }: StageProps) {
+export function Stage({ model, halves, looks, meanings, size, land, room, calm, folder, fn, hold, trip, step, notes, picked, onFolder, onStop, onFn, onMoved }: StageProps) {
   const root = useRef<HTMLDivElement>(null)
   const { x: lx, y: ly, w: lw, h: lh } = land
   /** How it all lies before anything has moved: which side of each other folders keep on a trip, and the size of their names. */
   const grounds = useMemo(() => model.folders.map((f) => ({ path: f.path, size: f.parts.length })), [model])
-  const plot = useMemo(() => arrange(grounds, model.folders.flatMap((f) => [...f.to].map(([b, calls]) => ({ a: f.path, b, calls })))), [grounds, model])
-  const places = useMemo(() => placesOn(plot, { x: lx, y: ly, w: lw, h: lh }), [plot, lx, ly, lw, lh])
-  const start = useMemo(() => new Sky(grounds, { x: lx, y: ly, w: lw, h: lh }, undefined, places).regions(), [grounds, places, lx, ly, lw, lh])
-  const lastSky = useRef<{ model: Model; sky: Sky } | null>(null)
-  const sky = useMemo(() => new Sky(grounds, { x: lx, y: ly, w: lw, h: lh }, lastSky.current?.model === model ? lastSky.current.sky : undefined, places), [model, grounds, places, lx, ly, lw, lh])
-  useEffect(() => void (lastSky.current = { model, sky }), [model, sky])
+  const links = useMemo(() => model.folders.flatMap((f) => [...f.to].map(([b, calls]) => ({ a: f.path, b, calls }))), [model])
+  const plot = useMemo(() => arrange(grounds, links), [grounds, links])
+  const parts = useMemo(() => (halves ? split(model.folders, links) : null), [halves, model, links])
+  const two = useMemo(() => (parts ? halvesOn(parts, { x: lx, y: ly, w: lw, h: lh }, lw >= 660) : null), [parts, lx, ly, lw, lh])
+  const places = useMemo(() => two?.places ?? placesOn(plot, { x: lx, y: ly, w: lw, h: lh }), [two, plot, lx, ly, lw, lh])
+  const within = two?.within
+  const start = useMemo(() => new Sky(grounds, { x: lx, y: ly, w: lw, h: lh }, undefined, places, { within }).regions(), [grounds, places, within, lx, ly, lw, lh])
+  const lastSky = useRef<{ model: Model; halves: boolean; sky: Sky } | null>(null)
+  /** Nothing may be seen to fall: it is all together at once. */
+  const atOnce = hold && still()
+  const holding = useRef(hold)
+  holding.current = hold
+  const sky = useMemo(() => {
+    const last = lastSky.current, land = { x: lx, y: ly, w: lw, h: lh }
+    const was = last?.model === model && last.halves === halves && !atOnce ? last.sky : undefined
+    const made = new Sky(grounds, land, was, places, { resting: holding.current, within })
+    if (atOnce) made.step(4, false)
+    return made
+  }, [model, halves, atOnce, grounds, places, within, lx, ly, lw, lh])
+  useEffect(() => void (lastSky.current = { model, halves, sky }), [model, halves, sky])
   const paths = useMemo(() => new Map(model.folders.flatMap((f) => f.parts.map((p) => [p.id, f.path] as const))), [model])
   /** How many things pass through a function: the busier ones get their name shown first. */
   const busy = useMemo(() => {
@@ -95,7 +118,13 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
   const [moved, setMoved] = useState(false)
   useEffect(() => onMoved(moved), [moved, onMoved])
   /** Afloat only as a whole: close up, functions are for reading, so everything holds still. */
-  const afloat = !trip && !focus && !near && !hold
+  const whole = !trip && !focus && !near
+  /** The sky that has come to rest, once floating was turned off. */
+  const [rested, setRested] = useState<Sky | null>(null)
+  const afloat = whole && (hold ? rested !== sky && !still() : true)
+  useEffect(() => {
+    if (!hold) setRested(null)
+  }, [hold])
   // eslint-disable-next-line react-hooks/exhaustive-deps -- regions change in place while afloat, so take them again when it stops
   const rest = useMemo(() => sky.regions(), [sky, afloat])
   const home = useMemo(() => {
@@ -127,12 +156,10 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
     }
     return { from: from.path, to: out, most: Math.max(1, ...[...out.values()].map((t) => t.there + t.back)) }
   }, [model, hot, atRest])
-  const point = (path: string | null) => {
-    over.current = path != null
-    setHot(path)
-  }
+  const point = (path: string | null) => setHot(path)
 
-  const over = useRef(false)
+  /** What settles the map for as long as it lasts: a pointer on a folder, or the keyboard on its name. */
+  const over = useRef({ hand: false, key: false, till: 0 })
   const live = useRef<Live | null>(null)
   const gliding = useRef(false)
   const floating = useRef(false)
@@ -190,6 +217,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
         if (ok) taken.push(box)
       }
     }
+    for (const h of el.querySelectorAll<HTMLElement>('[data-zone]')) h.style.transform = `translate(${px(Number(h.dataset.x) * cam.k + cam.x)}px, ${px(Number(h.dataset.y) * cam.k + cam.y)}px)`
     const short = new Set<string>()
     const list = el.querySelectorAll<HTMLElement>('button[data-dot]')
     dots.forEach((d, i) => {
@@ -292,6 +320,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
   const had = useRef<Size | null>(null)
   const landing = useRef(0)
   const last = useRef<typeof plan>(null)
+  const lastHalves = useRef(halves)
   useLayoutEffect(() => {
     const same = had.current?.w === size.w && had.current?.h === size.h
     had.current = size
@@ -301,34 +330,43 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
     if (!stay) setMoved(false)
     const cam = reveal(stay ? live.current!.cam : fit())
     if (!plan && !focus) setNear(false)
+    const was = live.current ? null : handed(model.index.source)?.regions()
     const to = scene(cam)
     // fresh from being made: from where everything was to where it turned out to belong
-    const was = live.current ? null : handed(model.index.source)?.regions()
     if (was) live.current = { ...to, rings: new Map([...to.rings].map(([id, r]) => [id, was.get(id)?.ring ?? r])), names: new Map([...to.names].map(([id, p]) => [id, was.get(id)?.mid ?? p])) }
     if (was) landing.current = performance.now() + 1400
+    // to the other side of the map is a longer way
+    const parted = lastHalves.current !== halves
+    lastHalves.current = halves
     // nothing else happened meanwhile: it takes the time it was given
-    glide(to, Math.max(same ? 300 : 0, plan || focus ? 0 : landing.current - performance.now()))
-  }, [plan, step, focus, fn, size, room, fit, reveal, scene, glide, model])
+    glide(to, Math.max(parted ? 900 : same ? 300 : 0, plan || focus ? 0 : landing.current - performance.now()))
+  }, [plan, step, focus, fn, size, room, fit, reveal, scene, glide, model, halves])
   // ---------- afloat ----------
   useEffect(() => {
     if (!afloat) return
     const regions = [...sky.regions()]
-    let last = 0, pace = 0, id = 0
+    let last = 0, pace = hold ? 1 : 0, id = 0
     const tick = (now: number) => {
       id = requestAnimationFrame(tick)
       const dt = Math.min(0.05, last ? (now - last) / 1000 : 0)
       last = now
       const l = live.current
       if (gliding.current || !l) return
-      // gets going gently, and slows down under the pointer so it is easy to pick something
-      pace += ((over.current ? 0.15 : 1) - pace) * Math.min(1, dt * 1.8)
-      sky.step(dt * pace)
+      // comes to rest right where it is under the pointer, so that nothing runs from it, and stays so
+      // on the way from one folder to the next; only when it is to stay still does everything go home
+      const o = over.current
+      if (o.hand || o.key) o.till = now + LINGER
+      const calm = !hold && now < o.till
+      pace += (Number(!calm) - pace) * Math.min(1, dt * (calm ? 6 : 2))
+      if (calm && pace < 0.01) return
+      sky.step(dt * pace, !hold)
       floating.current = true
       for (const [path, r] of regions) {
         l.rings.set(path, r.ring)
         l.names.set(path, r.mid)
       }
       paint.current()
+      if (hold && sky.settled) setRested(sky)
     }
     id = requestAnimationFrame(tick)
     return () => {
@@ -336,9 +374,9 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
       floating.current = false
       paint.current()
     }
-  }, [afloat, sky])
+  }, [afloat, sky, hold])
   // dots come and go without the camera moving
-  useLayoutEffect(() => paint.current(), [dots, trip, ties])
+  useLayoutEffect(() => paint.current(), [dots, trip, ties, two, atRest])
   useEffect(() => () => cancelAnimationFrame(raf.current), [])
 
   // ---------- hands ----------
@@ -364,13 +402,20 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
       zoom({ x: e.clientX, y: e.clientY }, Math.exp(-clamp(e.deltaY * (e.deltaMode ? 16 : 1), -120, 120) * (e.ctrlKey ? 0.01 : 0.0022)))
     }
     const down = new Map<number, Pt>()
-    let start: Pt | null = null
+    let start: Pt | null = null, at: Pt = { x: -1, y: -1 }
     const press = (e: PointerEvent) => {
       if (e.button) return
       down.set(e.pointerId, { x: e.clientX, y: e.clientY })
       start = { x: e.clientX, y: e.clientY }
       dragged.current = false
     }
+    // a folder may drift from under a pointer that rests: only a hand that moves says it has left
+    const hover = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || (e.clientX === at.x && e.clientY === at.y)) return
+      at = { x: e.clientX, y: e.clientY }
+      over.current.hand = !!(e.target as Element).closest('[data-region]')
+    }
+    const gone = () => void (over.current.hand = false)
     const move = (e: PointerEvent) => {
       const was = down.get(e.pointerId)
       if (!was) return
@@ -396,12 +441,16 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
     el.addEventListener('wheel', wheel, { passive: false })
     el.addEventListener('pointerdown', press)
     el.addEventListener('pointermove', move)
+    el.addEventListener('pointermove', hover)
+    el.addEventListener('pointerleave', gone)
     addEventListener('pointerup', up)
     addEventListener('pointercancel', up)
     return () => {
       el.removeEventListener('wheel', wheel)
       el.removeEventListener('pointerdown', press)
       el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointermove', hover)
+      el.removeEventListener('pointerleave', gone)
       removeEventListener('pointerup', up)
       removeEventListener('pointercancel', up)
     }
@@ -415,22 +464,66 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
     glide(scene(reveal(fit())), 300)
   }
 
+  // ---------- keys ----------
+  const keys = useRef((_: KeyboardEvent) => {})
+  /** The folder last looked into: the arrows go on from there. */
+  const left = useRef<string | null>(null)
+  if (focus) left.current = focus
+  keys.current = (e) => {
+    const el = root.current!
+    if (!forPage(e) || (e.target as Element).closest('.scroll,.vm,dialog')) return
+    if (e.key === '0') back()
+    else if (e.key === '+' || e.key === '=' || e.key === '-') {
+      const c = live.current!.cam, k = clamp(c.k * (e.key === '-' ? 1 / 1.5 : 1.5), 0.6, FAR)
+      const x = room.x + room.w / 2, y = room.y + room.h / 2
+      setMoved(true)
+      setNear(k >= NEAR)
+      glide(scene({ k, x: x - ((x - c.x) * k) / c.k, y: y - ((y - c.y) * k) / c.k }), 180)
+    } else if (e.key.startsWith('Arrow') && !trip && !fn) {
+      // from folder to folder, or among the functions once those are what there is to see
+      const all = [...el.querySelectorAll<HTMLElement>(showDots ? '.dot:not(.bare)' : '.name')].filter((b) => b.style.display !== 'none')
+      const at = all.map((b) => b.getBoundingClientRect()).map((r) => ({ x: showDots ? r.left : r.left + r.width / 2, y: r.top + r.height / 2 }))
+      const now = all.indexOf(document.activeElement as HTMLElement)
+      // the biggest folder and the busiest function come first, so that is where to begin
+      const to = now < 0 ? Math.max(0, showDots ? 0 : all.findIndex((b) => b.dataset.region === left.current)) : toward(at[now], at, e.key)
+      all[to]?.focus({ preventScroll: true })
+    } else return
+    e.preventDefault()
+  }
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e)
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [])
+
   // ---------- the road ----------
   const before = useRef(step)
   const forward = step > before.current
   useEffect(() => void (before.current = step), [step])
   const roads = plan ? plan.pins.slice(1).map((p, i) => road(plan.pins[i], p)) : []
-  const sides = useMemo(() => new Map(model.folders.map((f) => [f.path, f.side])), [model])
+  const lookOf = (path: string): Look => looks.get(path) ?? { tone: null }
   /** Two pins with the same words also say which class each belongs to. */
   const twins = new Set(trip?.stops.map((s) => s.part.title).filter((t, i, all) => all.indexOf(t) !== i))
 
   return (
     <div className="stage3" ref={root}>
       <svg width={size.w} height={size.h} aria-hidden="true">
+        <defs>
+          {model.folders.map((f, nth) => {
+            const { mix } = lookOf(f.path)
+            // solid bands: each colour stops where the next one starts
+            return mix && (
+              <linearGradient key={f.path} id={`mix-${nth}`} x1="0" y1="0" x2="0" y2="1">
+                {bandsOf(mix).flatMap((b) => [<stop key={b.tone + 0} className={`on-${b.tone}`} offset={b.from} />, <stop key={b.tone + 1} className={`on-${b.tone}`} offset={b.to} />])}
+              </linearGradient>
+            )
+          })}
+        </defs>
         <g className="world">
-          {model.folders.map((f) => (
-            <path key={f.path} data-region={f.path} className={`${trip || focus === f.path ? 'region' : 'region open'}${ties && ties.from !== f.path && !ties.to.has(f.path) || (!ties && !trip && isAway(f.side, picked)) ? ' aside' : ''}${sideClass(f.side)}`} onPointerEnter={() => point(f.path)} onPointerLeave={() => point(null)} onClick={trip || focus === f.path ? undefined : tap(() => onFolder(f))} />
+          {model.folders.map((f, nth) => (
+            <path key={f.path} data-region={f.path} className={`${trip || focus === f.path ? 'region' : 'region open'}${ties && ties.from !== f.path && !ties.to.has(f.path) || (!ties && !trip && isAway(lookOf(f.path), picked)) ? ' aside' : ''}${toneClass(lookOf(f.path).tone)}`} style={lookOf(f.path).mix ? { fill: `url(#mix-${nth})` } : undefined} onPointerEnter={() => point(f.path)} onPointerLeave={() => point(null)} onClick={trip || focus === f.path ? undefined : tap(() => onFolder(f))} />
           ))}
+          {two && atRest && two.zones.slice(1).map((z) => (two.beside ? <path key={z.id} className="seam" d={`M${z.box.x - 22} ${z.head.y}V${z.box.y + z.box.h}`} /> : <path key={z.id} className="seam" d={`M${z.box.x} ${z.head.y - 8}H${z.box.x + z.box.w}`} />))}
           {ties && (
             <g className="ties" key={ties.from}>
               {[...ties.to].flatMap(([path, t]) =>
@@ -447,14 +540,21 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
           )}
         </g>
       </svg>
+      {two && atRest && two.zones.map((z) => (
+        <div key={z.id} className="zone" data-zone={z.id} data-x={z.head.x} data-y={z.head.y} style={{ width: z.box.w }}>
+          <h2>{z.name}</h2>
+          <p>{z.about}</p>
+        </div>
+      ))}
       {model.folders.map((f) => {
         const { box } = start.get(f.path)!
         const { font, wide } = nameFor(start.get(f.path)!)
         const t = ties?.to.get(f.path)
         const count = t ? (t.there && t.back ? `${t.there} calls in, ${t.back} back` : t.there ? `called ${times(t.there)}` : `calls it ${times(t.back)}`) : `${f.parts.length} ${f.parts.length === 1 ? 'function' : 'functions'}`
-        const note = notes.get(f.path)
+        // the reason is worth its place where it is not plain to see; the others have it on hover
+        const note = halves ? (f.guess.loose || !f.guess.side ? f.guess.why : undefined) : notes.get(f.path)
         return (
-          <button key={f.path} type="button" data-region={f.path} className={`${ties ? (ties.from === f.path ? 'name' : t ? 'name tied' : 'name aside') : !trip && isAway(f.side, picked) ? 'name aside' : 'name'}${sideClass(f.side)}`} aria-label={f.side && !trip ? `${cap(f.name)}, ${count}, ${SIDES[f.side].toLowerCase()}` : undefined} style={{ '--size': `${(trip ? 14 : font).toFixed(1)}px`, maxWidth: trip ? undefined : wide } as CSSProperties} tabIndex={trip || focus === f.path ? -1 : 0} disabled={!!trip} onFocus={() => point(f.path)} onBlur={() => point(null)} onClick={tap(() => onFolder(f))}>
+          <button key={f.path} type="button" data-region={f.path} className={`${ties ? (ties.from === f.path ? 'name' : t ? 'name tied' : 'name aside') : !trip && isAway(lookOf(f.path), picked) ? 'name aside' : 'name'}${toneClass(lookOf(f.path).tone)}`} title={halves && !trip ? f.guess.why : undefined} aria-label={!trip && saidOf(lookOf(f.path), meanings) ? `${cap(f.name)}, ${count}, ${saidOf(lookOf(f.path), meanings)}${halves ? `. ${f.guess.why}` : ''}` : undefined} style={{ '--size': `${(trip ? 14 : font).toFixed(1)}px`, maxWidth: trip ? undefined : wide } as CSSProperties} tabIndex={trip || focus === f.path ? -1 : 0} disabled={!!trip} onFocus={(e) => ((over.current.key = e.currentTarget.matches(':focus-visible')), point(f.path))} onBlur={() => ((over.current.key = false), point(null))} onClick={tap(() => onFolder(f))}>
             <b>{cap(f.name)}</b>
             {!trip && (box.w > 84 || t) && (
               <span>
@@ -462,7 +562,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
                 <em>, zoom in to see them all</em>
               </span>
             )}
-            {!trip && !ties && note && box.w > 190 && <span className="note">{note}</span>}
+            {!trip && !ties && note && box.w > (halves ? 150 : 190) && <span className="note">{note}</span>}
           </button>
         )
       })}
@@ -474,7 +574,7 @@ export function Stage({ model, size, land, room, calm, folder, fn, hold, trip, s
       ))}
       {plan &&
         trip!.stops.map((s, i) => (
-          <button key={`${key} ${i}`} type="button" data-pin={i} style={{ '--label': `${plan.label}px` } as CSSProperties} className={`pin${plan.tight ? ' tight' : ''}${plan.flip[i] ? ' flip' : ''}${i === step ? ' here' : i < step ? ' past' : ''}${trip!.run ? '' : ' maybe'}${sideClass(sides.get(paths.get(s.part.id)!))}`} aria-current={i === step ? 'step' : undefined} onClick={tap(() => onStop(i))}>
+          <button key={`${key} ${i}`} type="button" data-pin={i} style={{ '--label': `${plan.label}px` } as CSSProperties} className={`pin${plan.tight ? ' tight' : ''}${plan.flip[i] ? ' flip' : ''}${i === step ? ' here' : i < step ? ' past' : ''}${trip!.run ? '' : ' maybe'}${toneClass(lookOf(paths.get(s.part.id)!).tone)}`} aria-current={i === step ? 'step' : undefined} onClick={tap(() => onStop(i))}>
             <i>{i + 1}</i>
             <span>
               <b>{s.part.title}</b>

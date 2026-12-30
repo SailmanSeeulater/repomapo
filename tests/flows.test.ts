@@ -46,6 +46,12 @@ describe('trigger', () => {
   const jobs = buildIndex(raw, 'jobs')
   const sym = (name: string) => jobs.syms.find((s) => s.name === name)!
 
+  it('reads an address that is written as a pattern', () => {
+    const at = (address: string) => trigger(jobs, { ...sym('work'), on: ['http', address] })!.label
+    expect(at('DELETE /api/profiles/(?P<username>\\w+)/follow/?')).toBe('DELETE /api/profiles/{username}/follow')
+    expect(at('GET /(?P<year>(19|20)\\d\\d)/$')).toBe('GET /{year}/$')
+    expect(['GET /', 'GET /?', 'POST /users/:id'].map(at)).toEqual(['GET /', 'GET /?', 'POST /users/:id'])
+  })
   it('reads the annotations above a definition, and stops at the member before it', () => {
     expect(annotationsOf(jobs, sym('tick'))).toBe('@Scheduled(cron = "0 0 * * * *") @Transactional public void')
     expect(annotationsOf(jobs, sym('work'))).toBe('')

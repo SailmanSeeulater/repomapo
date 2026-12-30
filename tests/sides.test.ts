@@ -54,7 +54,7 @@ describe('the sides of a repo', () => {
       { path: 'api/app.py', lines: ['import flask', 'def     serve(): pass'] },
     ]
     const model = buildModel(buildIndex({ files, symbols: [fn('Page', 0, 1, 33), fn('tidy', 1, 1, 18, [[0, 1, 25]]), { ...fn('serve', 2, 2, 21), def: { file: 2, line: 2, col: 8, len: 5 } }] }, 'x'), [])
-    expect(Object.fromEntries(model.folders.map((f) => [f.path, f.side]))).toEqual({ web: 'front', text: 'front', api: 'back' })
-    expect(model.sided).toBe(true)
+    expect(Object.fromEntries(model.folders.map((f) => [f.path, f.tone]))).toEqual({ web: 'front', text: 'front', api: 'back' })
+    expect([model.by, model.key.map((k) => k.name)]).toEqual(['sides', ['Frontend', 'Backend']])
   })
 })

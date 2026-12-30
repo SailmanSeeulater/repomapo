@@ -96,6 +96,44 @@ describe('the sky', () => {
     }
   })
 
+  it('falls together around the largest when the floating stops, always the same way, and floats off again', () => {
+    for (const land of Object.values(lands)) for (const adrift of [20, 47, 90]) {
+      const places = placesOn(arrange(repo, ties), land), sky = new Sky(repo, land, undefined, places)
+      const calm = new Sky(repo, land, undefined, places, { resting: true })
+      while (!calm.settled) calm.step(1 / 60, false)
+      sky.step(adrift)
+      expect(sky.settled).toBe(false)
+      const spread = () => sky.bodies.slice(1).reduce((sum, b) => sum + Math.hypot(b.x - sky.bodies[0].x, b.y - sky.bodies[0].y) - b.r - sky.bodies[0].r, 0)
+      const before = spread()
+      let took = 0, fastest = 0
+      while (!sky.settled && took < 20) {
+        sky.step(1 / 60, false)
+        took += 1 / 60
+        fastest = Math.max(fastest, ...sky.bodies.map((b) => Math.hypot(b.vx, b.vy)))
+      }
+      // slowly, and then for good
+      expect(took).toBeGreaterThan(4)
+      expect(took).toBeLessThan(9)
+      expect(fastest).toBeLessThan(140)
+      expect(spread()).toBeLessThan(before)
+      const [first] = sky.bodies
+      expect(Math.hypot(first.x - land.x - land.w / 2, first.y - land.y - land.h / 2)).toBeLessThan(12)
+      sky.bodies.forEach((b, i) => {
+        expect(Math.hypot(b.x - calm.bodies[i].x, b.y - calm.bodies[i].y)).toBeLessThan(1.5)
+        // nobody is left out on its own
+        if (i) expect(Math.min(...sky.bodies.filter((o) => o !== b).map((o) => Math.hypot(o.x - b.x, o.y - b.y) - o.r - b.r)), b.path).toBeLessThan(16)
+        for (const o of sky.bodies) if (o !== b) expect(Math.hypot(o.x - b.x, o.y - b.y)).toBeGreaterThan((o.r + b.r) * 0.86)
+      })
+      // on another window it is at rest there too
+      const next = new Sky(repo, { ...land, w: land.w * 0.9 }, sky, placesOn(arrange(repo, ties), { ...land, w: land.w * 0.9 }))
+      expect(next.bodies.every((b) => Math.hypot(b.x - next.belongs(b)!.x, b.y - next.belongs(b)!.y) < 14)).toBe(true)
+      sky.step(25)
+      expect(sky.settled).toBe(false)
+      expect(sky.fallen).toBe(0)
+      for (const b of sky.bodies) expect(Math.hypot(b.x - b.home!.x, b.y - b.home!.y)).toBeLessThan(Math.min(land.w, land.h) * 0.2)
+    }
+  })
+
   it('goes with the window without losing its place', () => {
     const plan = arrange(repo, ties), sky = new Sky(repo, wide, undefined, placesOn(plan, wide))
     sky.step(20)
