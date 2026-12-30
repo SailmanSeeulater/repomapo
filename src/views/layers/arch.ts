@@ -1,7 +1,7 @@
 // The repo as a whiteboard drawing: which folders are boxes, which row each sits in, and which
 // arrows are worth drawing. Everything is read off the call counts and the recorded runs.
 import type { Folder, Model, Part, Thing } from '../../data/model'
-import type { Side } from '../../data/sides'
+import type { Tone } from '../../data/tones'
 
 export interface Box {
   id: string
@@ -12,7 +12,8 @@ export interface Box {
   size: string
   /** The folders inside it: one, except for the supporting box. */
   folders: Folder[]
-  side?: Side | null
+  tone?: Tone | null
+  mix?: Folder['mix']
 }
 export interface Edge {
   from: string
@@ -56,8 +57,8 @@ export function buildArch(m: Model): Arch {
   const able = m.folders.filter((f) => !SUPPORT.test(f.name) && weight(f) >= FEW).sort((a, b) => weight(b) - weight(a))
   const main = able.slice(0, MOST)
   // an app with two sides shows both, though one may be much the smaller
-  for (const side of ['front', 'back'] as const) {
-    const first = able.find((f) => f.side === side)
+  if (m.by === 'sides') for (const side of ['front', 'back'] as const) {
+    const first = able.find((f) => f.tone === side)
     if (first && !main.includes(first)) main[main.length - 1] = first
   }
   const isMain = new Set(main.map((f) => f.path))
@@ -91,12 +92,16 @@ export function buildArch(m: Model): Arch {
           dbBy.set(dirOf(s), (dbBy.get(dirOf(s)) ?? 0) + 1)
           engines.add(io.text.split(':')[0])
         }
-  const dbMost = [...dbBy].sort((a, b) => b[1] - a[1])[0]?.[0]
+  // nothing was recorded: the code says which database it is, and which folders ask it
+  const stored = !dbCalls && m.database.names.length ? m.folders.reduce((n, f) => n + (m.database.by.get(f.path) ?? 0), 0) : 0
+  if (stored) for (const f of m.folders) if (m.database.by.get(f.path)) dbBy.set(f.path, m.database.by.get(f.path)!)
+  const dbMost = [...dbBy].sort((a, b) => b[1] - a[1] || Number(isMain.has(b[0])) - Number(isMain.has(a[0])))[0]?.[0]
+  const dbFrom = stored ? main.filter((f) => dbBy.has(f.path)).sort((a, b) => dbBy.get(b.path)! - dbBy.get(a.path)!)[0]?.path : dbMost
 
   const role = (f: Folder) => {
     const own = inFolder.get(f.path) ?? []
     const from = edges.filter((e) => e.to === f.path && e.n).sort((a, b) => b.n - a.n).map((e) => nameOf.get(e.from)!)
-    if (f.path === dbMost && from.length) return `Makes most of the database calls, for ${list(from)}.`
+    if (dbCalls && f.path === dbMost && from.length) return `Makes most of the database calls, for ${list(from)}.`
     if (from.length) return `Does work for ${list(from)}.`
     if (!own.length && !f.to.size) return 'Works on its own.'
     if (!own.length) return `Uses ${list([...f.to.keys()].map((p) => nameOf.get(p)!).slice(0, 3))}.`
@@ -111,9 +116,9 @@ export function buildArch(m: Model): Arch {
   const boxes = new Map<string, Box>()
   const put = (b: Box) => boxes.set(b.id, b)
   put({ id: 'in', kind: 'in', name: 'What comes in', role: [http.length && plural(http.length, 'request'), jobs.length && plural(jobs.length, 'timer'), !served && work.length && `${plural(work.length, 'function')} called from outside`].filter(Boolean).join(' and '), size: '', folders: [] })
-  for (const f of main) put({ id: f.path, kind: 'folder', name: f.name, role: role(f), size: `${plural(f.parts.length, 'function')} in ${plural(f.files, 'file')}`, folders: [f], side: f.side })
-  // only a recording says whether there is a database
+  for (const f of main) put({ id: f.path, kind: 'folder', name: f.name, role: role(f), size: `${plural(f.parts.length, 'function')} in ${plural(f.files, 'file')}`, folders: [f], tone: f.tone, mix: f.mix })
   if (dbCalls) put({ id: 'db', kind: 'db', name: 'Database', role: engines.size ? list([...engines].map((e) => (e === 'postgresql' ? 'PostgreSQL' : e))) : '', size: dbCalls ? `${plural(dbCalls, 'call')} in the recorded runs` : '', folders: [] })
+  else if (stored) put({ id: 'db', kind: 'db', name: 'Database', role: list(m.database.names.slice(0, 3)), size: `${plural(stored, 'function')} work${stored === 1 ? 's' : ''} with it`, folders: [] })
   if (side.length) put({ id: 'side', kind: 'side', name: 'Supporting code', role: side.length > 5 ? `${side.slice(0, 4).map((f) => f.name).join(', ')} and ${side.length - 4} more` : list(side.map((f) => f.name)), size: plural(side.reduce((n, f) => n + f.parts.length, 0), 'function'), folders: side })
 
   const groups = new Map<string, Thing[]>()
@@ -125,8 +130,8 @@ export function buildArch(m: Model): Arch {
 
   return {
     boxes,
-    rows: [['in'], ...layers, ...(dbCalls ? [['db']] : [])],
-    edges: [...(layers[0] ?? []).map((to) => ({ from: 'in', to, n: inFolder.get(to)?.length ?? 0 })), ...edges, ...(dbMost && isMain.has(dbMost) ? [{ from: dbMost, to: 'db', n: dbCalls }] : [])].filter((e) => e.n > 0),
+    rows: [['in'], ...layers, ...(dbCalls || stored ? [['db']] : [])],
+    edges: [...(layers[0] ?? []).map((to) => ({ from: 'in', to, n: inFolder.get(to)?.length ?? 0 })), ...edges, ...(dbFrom && isMain.has(dbFrom) ? [{ from: dbFrom, to: 'db', n: dbCalls || stored }] : [])].filter((e) => e.n > 0),
     boxOf: (p) => (isMain.has(dirOf(p)) ? dirOf(p) : 'side'),
     groups: sorted,
   }

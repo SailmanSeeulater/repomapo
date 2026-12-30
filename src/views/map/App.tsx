@@ -7,7 +7,8 @@ import { FunctionSheet, StepSheet } from './Sheet'
 import { cap, Stage, still } from './Stage'
 import { beginnings, makeTrip } from './trip'
 import type { ViewProps } from '../PlainViews'
-import { SideKey, type Pick } from '../SideKey'
+import { sideKey } from '../../data/tones'
+import { picksOf, ToneKey, type Look, type Pick } from '../ToneKey'
 import { useStill } from '../still'
 import './style.css'
 
@@ -44,9 +45,16 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
   const field = useRef<HTMLInputElement>(null)
   const [searching, setSearching] = useState(false)
   const hold = useStill((s) => s.still)
+  const setHold = useStill((s) => s.setStill)
   const [playing, setPlaying] = useState(false)
   const [moved, setMoved] = useState(false)
   const [picked, setPicked] = useState<Pick | null>(null)
+  const halves = !!place.halves
+  /** Split in two, a folder has the colour of the side it is probably on. */
+  const looks = useMemo(() => new Map(model.folders.map((f): [string, Look] => [f.path, halves ? { tone: f.guess.side } : f])), [model, halves])
+  const meanings = useMemo(() => (halves ? sideKey() : model.key), [model, halves])
+  const picks = useMemo(() => (meanings.length ? picksOf(meanings, [...looks.values()]) : []), [meanings, looks])
+  useEffect(() => setPicked(null), [halves])
   const parts = useMemo(() => model.folders.flatMap((f) => f.parts), [model])
   const first = useMemo(() => beginnings(model), [model])
 
@@ -124,6 +132,12 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
     if (e.key === '/') {
       e.preventDefault()
       field.current?.focus()
+    } else if (atRest && !e.repeat && e.key.toLowerCase() === 'f') setHold(!hold)
+    else if (!trip && !e.repeat && e.key.toLowerCase() === 's') go({ halves: halves ? undefined : true })
+    else if (!trip && !e.repeat && picks.length && e.key.toLowerCase() === 'k') {
+      const all = [...picks, null]
+      setPicked(all[(all.indexOf(picked) + 1) % all.length])
+      if (fn || folder) leave()
     } else if (trip && e.key === ' ' && !el.closest('button,a,summary')) {
       e.preventDefault()
       play()
@@ -152,7 +166,7 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
   const room = useMemo(() => free(taken), [free, taken])
   // beside the map, the code panel is too wide to lie over it: the steps are laid out again in what is left
   const calm = useMemo(() => free(beside ? taken || slim : slim), [free, beside, taken, slim])
-  const land = useMemo(() => landOf(w, h), [w, h])
+  const land = useMemo(() => landOf(w, h, picks.length, halves), [w, h, picks, halves])
   const middle = beside && sheet ? (w - taken - 12) / 2 : w / 2
   const pill = Math.min(atRest || searching ? 520 : 460, (beside && sheet ? w - taken - 12 : w) - 28)
 
@@ -160,10 +174,10 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
   const lost = !atRest || !(place.thing || place.function || place.folder) ? null : 'That link points at something that is not in this code. Try one of these:'
 
   return (
-    <main style={{ '--taken': `${taken}px`, '--middle': `${middle}px`, '--pill': `${pill}px` } as React.CSSProperties} className={`${beside ? 'beside' : 'below'}${model.sided ? ' keyed' : ''}`}>
+    <main style={{ '--taken': `${taken}px`, '--middle': `${middle}px`, '--pill': `${pill}px` } as React.CSSProperties} className={`${beside ? 'beside' : 'below'}${picks.length ? ' keyed' : ''}`}>
       <h1 className="sr">A map of {model.repo}</h1>
       <Search model={model} field={field} open={searching} setOpen={setSearching} showing={showing} address={thing ? (thing.path ? thing.trigger : null) : null} onThing={openThing} onFn={openFn} onLeave={leave} onRepo={onRepo} />
-      {atRest && !searching && !moved && (
+      {atRest && !halves && !searching && !moved && (
         <div className="invite">
           <p>{lost ?? <>A map of the {model.repo} code{model.index.meta.left ? <>, {model.index.files.length.toLocaleString('en')} of its {(model.index.files.length + model.index.meta.left).toLocaleString('en')} files</> : `, one area per ${model.folders.filter((f) => model.index.files.some((x) => x.path === f.path)).length > model.folders.length / 2 ? 'file' : 'folder'}`}. {!first.length ? 'Pick one to look inside.' : model.stats.runs ? 'Watch a real request cross it:' : 'Follow what it does across it:'}</>}</p>
           <div>
@@ -183,6 +197,9 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
       )}
       <Stage
         model={model}
+        halves={halves}
+        looks={looks}
+        meanings={meanings}
         size={size}
         land={land}
         room={room}
@@ -202,7 +219,7 @@ function Board({ model, onRepo, onAsk }: ViewProps) {
         onFn={openFn}
         onMoved={setMoved}
       />
-      {model.sided && <SideKey folders={model.folders} picked={trip ? null : picked} onPick={(p) => (setPicked(p), (trip || fn || folder) && p && leave())} />}
+      {picks.length > 0 && <ToneKey meanings={meanings} looks={[...looks.values()]} picked={trip ? null : picked} onPick={(p) => (setPicked(p), (trip || fn || folder) && p && leave())} />}
       {trip && (
         <StepSheet
           model={model}

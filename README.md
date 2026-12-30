@@ -5,23 +5,43 @@ A map of a codebase, from the whole repo down to single lines.
 Five plain views come first. Each says what the code does in sentences made from its function
 names and routes, and shows a recorded run when there is one (see `runtime/README.md`):
 
-- **Map.** The first page. Each folder floats in space, as large as it has functions. The largest
-  has the most gravity; the second and third compete with it, so smaller folders lean one way and
-  then the other. Each always comes back to its own place, and folders that call each other most
-  have places side by side. The same code always gives the same map. Search for something the code does and its path is drawn from folder to folder, step by
-  step. Zoom in or click a folder to see its functions. It holds still when the system asks for
-  less motion, or with "Hold the map still" in the menu.
+- **Map.** The first page. Each folder is a body in space, as large as it has functions. The largest
+  has the middle, and folders that call each other most have places side by side. The same
+  code always gives the same map. They float: the largest pulls hardest, the second and third
+  compete with it, and everything leans one way and then the other around its place. Point at a
+  folder and everything stops until you move off. "Stop floating" lets everything fall slowly
+  together around the largest and come to rest; with less motion asked for by the system, it is there
+  at once. "Frontend and backend" splits the map into the two sides each folder is probably on, with
+  the reason on hover, and leaves what nothing settles in between (`src/data/guess.ts`). Search for something the code does and its path is drawn from
+  folder to folder, step by step. Zoom in or click a folder to see its functions.
 - **List.** Everything the code does, line by line; pick a line to see its steps.
 - **Story.** One request as an article, read from top to bottom.
 - **Timeline.** The recording by the clock; replay a request in slow motion.
 - **Layers.** How the folders are stacked, from what comes in down to the database.
 
-When a repo has both a frontend and a backend, the map and Layers give each its own colour, and a
-key picks one out. The side is read from the code (`src/data/sides.ts`): what a file imports, whether
-it touches the page or takes requests, and who calls it. What is shared, or unclear, stays grey.
+The map and Layers colour the folders by whichever of these says the most about the repo
+(`src/data/tones.ts`), and a key says what the colours mean and picks one out:
 
-"Colours" in the menu at the bottom right has ten colours for each side and eight backgrounds besides
-white and black. The choice is kept in the browser.
+1. **Frontend, backend and database**, when there are both sides. Read from what a file imports,
+   whether it touches the page or takes requests, and who calls it (`src/data/sides.ts`).
+2. **What each folder is for**, in other apps: screens, requests, logic, data and helpers. Read from
+   the code first, then from what folders are usually called, then from who calls whom
+   (`src/data/jobs.ts`). A folder that holds everything about one thing, as `owner/` with its own
+   controller and repository, gets a band of colour for each.
+3. **Folders that work together**, where that says little, as in most libraries: groups found from the
+   calls alone.
+4. **None**, when nothing is clear. Whatever does not fit stays grey.
+
+Databases (Supabase, Firebase, Convex, Prisma, Drizzle, MongoDB, SQLAlchemy, Django, JPA, Room and
+others, in `src/data/databases.ts`) are recognised by how the code asks them as well as by imports,
+because most files ask a client made elsewhere in the repo. Layers names the ones it finds.
+
+"Colours" in the menu at the bottom right has ten colours for each kind of folder and eight
+backgrounds besides white and black. The choice is kept in the browser.
+
+Press `?` for every keyboard shortcut. The arrow keys move across the map, `C` copies a link to what
+is on screen, and a GitHub link pasted anywhere opens that repo. The last five repos opened are kept
+in the browser, under "Open another repo".
 
 The menu at the bottom right (or the keys 1 to 5) switches between them and stays with what is
 open. It also leads to the views for digging:
@@ -130,6 +150,7 @@ pass `--locals`; Android modules are not supported by the indexer.
 | Parameter | View | Meaning |
 | --- | --- | --- |
 | `view=list`, `story`, `timeline`, `layers` | all | a plain view; the floating map when absent. What is open in it follows the `#` |
+| `#halves` | map | split into the likely frontend and backend; added to whatever else follows the `#` |
 | `view=space`, `map`, `functions`, `function`, `threads` | all | a view for digging. With `fn` and no `view`, the board (`space`) |
 | `data=<url>` | all | the index to load, same origin only |
 | `focus=<path>` | map | pin a file and show its edges |
@@ -159,10 +180,13 @@ src/fn/                   functions gallery, function page, call path, and the
                           sentences the index alone can state about a symbol
 src/data/model.ts         what the plain views share: the things the code does, as sentences,
                           with their steps and recorded runs
+src/data/tones.ts         which way of colouring a repo says the most, and the colours it gives;
+                          sides.ts, jobs.ts and databases.ts read the code for it
 src/views/                the plain views, one folder each, loaded when opened; links.ts keeps
                           the same thing open from one to the next
 src/views/map/sky.ts      the gravity that floats the map's folders
-src/views/map/places.ts   where each folder belongs, from what calls what
+src/views/map/places.ts   where each folder belongs, from what calls what, and where it falls to
+src/views/map/halves.ts   the map split into a frontend and a backend
 src/space/                the board: layout.ts places folders, files and functions
                           (and one function's orbits), Space.tsx draws them on a canvas
 src/Palette.tsx           search: jump to a function, type, file or view

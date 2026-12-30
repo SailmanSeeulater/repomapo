@@ -79,11 +79,63 @@ export function arrange(folders: { path: string; size: number }[], ties: Tie[]):
   return { paths: sorted.map((f) => f.path), want, near, at: best }
 }
 
-/** The same places on this land. */
-export function placesOn({ paths, want, near, at }: Plan, land: Box): Map<string, Pt> {
+/** The same places on this land, for bodies as wide as `r` says, or as wide as the land has room for. */
+export function placesOn({ paths, want, near, at }: Plan, land: Box, r = radii(want, land)): Map<string, Pt> {
   const fit = at.map((p) => ({ x: land.x + (p.x / TABLE.w) * land.w, y: land.y + (p.y / TABLE.h) * land.h }))
-  relax(fit, radii(want, land), near, land, 300)
+  relax(fit, r, near, land, 300)
   return new Map(paths.map((path, i) => [path, fit[i]]))
+}
+
+/** The nearest two borders come, once everything has fallen together. */
+const TOUCH = 8
+/**
+ * Where everything ends up when the floating stops: the largest in the middle, and the others fallen
+ * against it from wherever they belong, so what was left of it still is. The next two pull a little too.
+ */
+export function gather(from: Pt[], r: number[], land: Box): Pt[] {
+  const at = from.map((p) => ({ ...p })), n = at.length, side = Math.min(land.w, land.h)
+  if (!n) return at
+  const mid = { x: land.x + land.w / 2, y: land.y + land.h / 2 }
+  // the whole moves along with the largest, so that nobody is on the wrong side of it to begin with
+  const dx = mid.x - at[0].x, dy = mid.y - at[0].y
+  for (const p of at) (p.x += dx), (p.y += dy)
+  const apart = () => {
+    for (let i = 0; i < n; i++)
+      for (let j = i + 1; j < n; j++) {
+        const d = between(at[i], at[j]), over = r[i] + r[j] + TOUCH - d
+        if (over <= 0) continue
+        const x = ((at[j].x - at[i].x || 0.01) / d) * over, y = ((at[j].y - at[i].y) / d) * over
+        // the larger gives way less, and the largest not at all
+        const mine = i === 0 ? 0 : (r[j] * r[j]) / (r[i] * r[i] + r[j] * r[j])
+        at[i].x -= x * mine
+        at[i].y -= y * mine
+        at[j].x += x * (1 - mine)
+        at[j].y += y * (1 - mine)
+      }
+    for (let i = 1; i < n; i++) {
+      at[i].x = Math.min(Math.max(at[i].x, land.x + r[i]), Math.max(land.x + r[i], land.x + land.w - r[i]))
+      at[i].y = Math.min(Math.max(at[i].y, land.y + r[i]), Math.max(land.y + r[i], land.y + land.h - r[i]))
+    }
+  }
+  const ROUNDS = 500
+  for (let round = 0; round < ROUNDS; round++) {
+    const go = side * 0.008 * (1 - round / ROUNDS)
+    for (let i = 1; i < n; i++) {
+      let x = 0, y = 0
+      for (let k = 0; k < Math.min(3, n); k++) {
+        if (k === i) continue
+        const d = between(at[i], at[k]), g = (k ? 0.3 * (r[k] / r[0]) ** 2 : 1) / (d + side * 0.1)
+        x += ((at[k].x - at[i].x) / d) * g
+        y += ((at[k].y - at[i].y) / d) * g
+      }
+      const all = Math.hypot(x, y) || 1
+      at[i].x += (x / all) * go
+      at[i].y += (y / all) * go
+    }
+    apart()
+  }
+  for (let round = 0; round < 60; round++) apart()
+  return at
 }
 
 const between = (a: Pt, b: Pt) => Math.hypot(b.x - a.x, b.y - a.y) || 0.01

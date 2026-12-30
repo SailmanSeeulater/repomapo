@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLA
 import type { Folder, Part, Thing } from '../../data/model'
 import { OTHER, plural, type Box } from './arch'
 import type { Data } from './App'
-import { isAway, sideClass, type Pick } from '../SideKey'
+import { bandsOf, isAway, toneClass, type Pick } from '../ToneKey'
 import { layout, line, type Pt } from './layout'
 import { HOME, type Place } from './place'
 import { dbUse, titleOf, usesDb, type Story } from './story'
@@ -185,7 +185,7 @@ export function Diagram({ data, open, story, now, picked, jump }: { data: Data; 
     const wide = state === 'plain' || id === 'in' || id === 'db' || (id === 'side' && !used && open !== id && r.w > 400)
     const rows = used ? rowsIn(id) : null
     return (
-      <section key={id} className={`box ${b.kind} ${state}${here ? ' here' : ''}${r.w < 200 ? ' slim' : ''}${r.w < 40 ? ' post' : r.w < 120 ? ' tiny' : ''}${id === 'side' && width < 900 ? ' strip' : ''}${sideClass(b.side)}${b.kind === 'folder' && !story && !open && isAway(b.side ?? null, picked) ? ' away' : ''}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} onPointerEnter={() => setHover(id)} onPointerLeave={() => setHover(null)}>
+      <section key={id} className={`box ${b.kind} ${state}${here ? ' here' : ''}${r.w < 200 ? ' slim' : ''}${r.w < 40 ? ' post' : r.w < 120 ? ' tiny' : ''}${id === 'side' && width < 900 ? ' strip' : ''}${toneClass(b.tone)}${b.kind === 'folder' && !story && !open && isAway({ tone: b.tone ?? null, mix: b.mix }, picked) ? ' away' : ''}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h, ...(b.mix ? { '--bands': `linear-gradient(${bandsOf(b.mix).map((x) => `var(--${x.tone}) ${(x.from * 100).toFixed(1)}% ${(x.to * 100).toFixed(1)}%`).join(', ')})` } : {}) } as React.CSSProperties} onPointerEnter={() => setHover(id)} onPointerLeave={() => setHover(null)}>
         <Face still={id === 'db'} onClick={() => pick(b)} aria-expanded={open === id} onFocus={() => setHover(id)} onBlur={() => setHover(null)} title={state === 'idle' ? `Look inside ${b.name}` : undefined}>
           <strong>{b.name}</strong>
           {wide && role && <span className={story && id === 'in' && story.thing.kind === 'http' ? 'role mono' : 'role'}>{role}</span>}

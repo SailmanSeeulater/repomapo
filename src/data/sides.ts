@@ -24,6 +24,15 @@ const NAMED: [Side, RegExp][] = [['front', /(^|\/)(frontend|front-end|webapp|com
 const JS = /\.[mc]?[jt]sx?$/, PY = /\.py$/, JVM = /\.(java|kt)$/
 const FROM = /^\s*(?:import|export)\b.*?\bfrom\s*['"]([^'"]+)['"]|^\s*\}\s*from\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)/
 
+/** What a line imports from, if it does. */
+export function fromOf(line: string, path: string): string | null {
+  if (PY.test(path)) return /^\s*(?:from|import)\s+([\w.]+)/.exec(line)?.[1] ?? null
+  if (JVM.test(path)) return /^\s*import\s+(?:static\s+)?([\w.]+)/.exec(line)?.[1] ?? null
+  if (!line.includes('from') && !line.includes('import') && !line.includes('require')) return null
+  const m = /^\s*import type\b/.test(line) ? null : FROM.exec(line)
+  return m && (m[1] ?? m[2] ?? m[3] ?? m[4])
+}
+
 /** What a file says of itself, on its own. */
 export function saidBy(path: string, lines: string[], takesRequests: boolean): Side | null {
   let front = 0, back = takesRequests ? 2 : 0
@@ -53,8 +62,8 @@ export function saidBy(path: string, lines: string[], takesRequests: boolean): S
   return front > back ? 'front' : back > front ? 'back' : null
 }
 
-/** The side of each file, by its number; null where nothing tells. */
-export function sidesOf(index: Index): (Side | null)[] {
+/** The side of each file, by its number; null where nothing tells. `own`: only what the file itself says. */
+export function sidesOf(index: Index): { side: (Side | null)[]; own: (Side | null)[] } {
   const n = index.files.length, test = index.files.map((f) => isTestPath(f.path) || TOOL.test(f.path))
   const doors = new Set(index.syms.filter((s) => s.on?.[0] === 'http').map((s) => s.def.file))
   const said = index.files.map((f, i) => (test[i] ? null : saidBy(f.path, f.lines, doors.has(i))))
@@ -88,7 +97,8 @@ export function sidesOf(index: Index): (Side | null)[] {
     const only = new Set(mine.map((i) => said[i]).filter(Boolean))
     if (only.size === 1) for (const i of mine) side[i] ??= [...only][0]!
   }
-  return side
+  // there is nothing to weigh in a language that is only on one side
+  return { side, own: said.map((s, i) => s ?? (JS.test(index.files[i].path) ? null : side[i])) }
 }
 
 /**

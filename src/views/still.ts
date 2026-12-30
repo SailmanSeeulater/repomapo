@@ -10,7 +10,7 @@ const stored = () => {
   }
 }
 
-/** Whether the map at rest holds still: chosen in the menu, else as the system asks. */
+/** Whether the map holds still instead of floating: chosen with its button, else as the system asks. */
 export const useStill = create<{ still: boolean; setStill(v: boolean): void }>((set) => ({
   still: stored() ? stored() === '1' : asked(),
   setStill: (still) => {
