@@ -3,7 +3,7 @@ import { parsePlace, readLink, writeLink } from '../src/url'
 
 describe('readLink', () => {
   it('defaults to the board', () => {
-    expect(readLink('')).toEqual({ view: 'home', data: null, focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null })
+    expect(readLink('')).toEqual({ view: 'home', data: null, repo: null, focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null })
   })
 
   it('reads a thread view link', () => {
@@ -43,7 +43,7 @@ describe('writeLink', () => {
   })
 
   it('round-trips', () => {
-    const link = { view: 'threads' as const, data: 'data/sample.json', focus: null, fn: null, orbit: false, flow: false, files: ['a/B.java', 'c d/E.java'], sym: 'a/B.java:12:4', at: null }
+    const link = { view: 'threads' as const, data: 'data/sample.json', repo: null, focus: null, fn: null, orbit: false, flow: false, files: ['a/B.java', 'c d/E.java'], sym: 'a/B.java:12:4', at: null }
     expect(readLink(writeLink(link))).toEqual(link)
   })
 })

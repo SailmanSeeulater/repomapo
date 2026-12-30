@@ -2,6 +2,15 @@ export interface Pt { x: number; y: number }
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Size { w: number; h: number }
 
+/** Where the map may lie at rest: under the search field and the line below it, above the menu. */
+export const landOf = (w: number, h: number): Box => {
+  const top = w >= 560 ? 144 : 208
+  return { x: 20, y: top, w: w - 40, h: Math.max(420, h - top - (w >= 940 ? 20 : 54)) }
+}
+
+/** How big an area's name is, and how wide it may run, so that it stays on its ground. */
+export const nameFor = ({ box }: Region) => ({ font: box.w < 100 ? 12.5 : Math.min(Math.max(Math.sqrt(box.w * box.h) / 13, 15), 27), wide: Math.max(box.w - (box.w < 100 ? 6 : 16), 58) })
+
 /** Every outline has this many points, starting straight above its middle, so any can turn into any other. */
 export const N = 120
 export type Ring = Float64Array

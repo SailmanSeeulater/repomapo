@@ -1,0 +1,96 @@
+import { Language, Parser } from 'web-tree-sitter'
+import runtime from 'web-tree-sitter/web-tree-sitter.wasm?url'
+import kotlin from '@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm?url'
+import java from 'tree-sitter-java/tree-sitter-java.wasm?url'
+import type { RawIndex } from '../types'
+import { list, parseRepo, readAll, repoKey, resolve, Told, type Listing } from './github'
+import { langOf, Reader, VERSION } from './reader'
+
+export type Said =
+  | { is: 'listed'; listing: Listing }
+  | { is: 'read'; path: string; functions: number }
+  | { is: 'done'; raw: RawIndex }
+  | { is: 'failed'; why: string }
+  /** Nothing more to come: the map is put away for next time. */
+  | { is: 'over' }
+
+const say = (m: Said) => postMessage(m)
+const bytes = async (url: string) => {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${url}: ${res.status}`)
+  return new Uint8Array(await res.arrayBuffer())
+}
+
+// ---------- maps made before, kept in this browser ----------
+const KEEP = 5
+const SHELF = 'repomapo-repos'
+const shelf = async () => {
+  try {
+    // only there on https and localhost
+    return typeof caches === 'undefined' ? null : await caches.open(SHELF)
+  } catch {
+    return null
+  }
+}
+const slot = (key: string, commit: string) => `/kept/${VERSION}/${commit}/${encodeURIComponent(key.toLowerCase())}`
+async function kept(key: string, commit: string): Promise<RawIndex | null> {
+  try {
+    const res = await (await shelf())?.match(slot(key, commit))
+    return res ? ((await res.json()) as RawIndex) : null
+  } catch {
+    return null
+  }
+}
+async function keep(key: string, commit: string, raw: RawIndex) {
+  try {
+    const s = await shelf()
+    if (!s) return
+    await s.put(slot(key, commit), new Response(JSON.stringify(raw)))
+    const all = await s.keys()
+    for (const old of all.slice(0, Math.max(0, all.length - KEEP))) await s.delete(old)
+  } catch {
+    /* no room: it is read again next time */
+  }
+}
+
+async function open(text: string) {
+  const ref = parseRepo(text)
+  if (!ref) throw new Told('That is not a link to a GitHub repo. It looks like github.com/owner/name.')
+  const get: typeof fetch = (url, init) => fetch(url, init)
+  const key = repoKey(ref)
+  const { commit, folder } = await resolve(ref, get)
+  const had = await kept(key, commit)
+  if (had) {
+    say({ is: 'done', raw: had })
+    return say({ is: 'over' })
+  }
+
+  const listing = await list(ref, commit, folder, get)
+  say({ is: 'listed', listing })
+  const langs = new Set(listing.paths.map(langOf))
+  // the files start coming in while the parser is still loading
+  const ready = (async () => {
+    const [run, k, j] = await Promise.all([bytes(runtime), langs.has('kotlin') ? bytes(kotlin) : null, langs.has('java') ? bytes(java) : null])
+    await Parser.init({ wasmBinary: run.buffer as ArrayBuffer })
+    return new Reader(new Parser(), { kotlin: k ? await Language.load(k) : undefined, java: j ? await Language.load(j) : undefined })
+  })()
+  ready.catch(() => {})
+  const work: Promise<void>[] = []
+  const lost = await readAll(listing, get, (path, source) => {
+    work.push(ready.then((reader) => say({ is: 'read', path, functions: source == null ? 0 : reader.add(path, source) })))
+  })
+  await Promise.all(work)
+  if (lost === listing.paths.length) throw new Told('GitHub listed the files but would not hand them over. Try again in a minute.')
+  const { index } = (await ready).finish({
+    repo: ref.name,
+    from: { url: `https://github.com/${ref.owner}/${ref.name}`, commit, path: folder || undefined },
+    left: listing.of - listing.paths.length + lost || undefined,
+  })
+  say({ is: 'done', raw: index })
+  if (!lost) await keep(key, commit, index)
+  say({ is: 'over' })
+}
+
+onmessage = (e: MessageEvent<string>) => {
+  open(e.data).catch((err) => say({ is: 'failed', why: err instanceof Told ? err.message : 'This repo could not be read. Reload the page to try again.' }))
+}

@@ -11,7 +11,8 @@ html:has(.v-map), html:has(.v-map) body { height: 100%; overflow: hidden; oversc
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .wait { position: fixed; inset: 0; margin: auto; height: 1.5em; text-align: center; color: var(--muted); font-size: 15px; }
   main { --land: color-mix(in srgb, var(--stage) 60%, var(--panel)); --land-hover: var(--rule); position: fixed; inset: 0; overflow: hidden; background: var(--bg); }
-  main button { font: inherit; color: inherit; }
+  main button { font: inherit; }
+  main button:not(.paste button) { color: inherit; }
   main code { font-family: var(--font-mono); font-size: 12px; }
 
   /* ---------- the map ---------- */
@@ -21,11 +22,18 @@ html:has(.v-map), html:has(.v-map) body { height: 100%; overflow: hidden; oversc
   .region { fill: var(--land); transition: fill 160ms; }
   .region.open { cursor: pointer; }
   .region.open:hover { fill: var(--land-hover); }
+  .region.aside { fill: color-mix(in srgb, var(--land) 45%, var(--bg)); }
+  .ties path { fill: none; stroke-linecap: round; pointer-events: none; animation: map-come 160ms both; }
+  .ties .there { stroke: var(--thread); }
+  .ties .back { stroke: var(--faint); }
   .stage3 > button { position: absolute; left: 0; top: 0; margin: 0; padding: 0; border: 0; background: none; }
 
   .name { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 8px !important; border-radius: 8px; text-align: center; line-height: 1.25; font-size: 13px; pointer-events: none; }
   .name b { font-size: var(--size); font-weight: 600; letter-spacing: -0.015em; transition: font-size 200ms; }
+  .name b, .name span { transition: color 160ms, font-size 200ms; }
   .name span { color: var(--muted); white-space: nowrap; }
+  .name.tied span { color: var(--ink); }
+  .name.aside b, .name.aside span { color: var(--faint); }
   .name:disabled { opacity: 1; background: var(--land); }
   .name:disabled b { color: var(--muted); font-weight: 500; }
   .name.up { flex-direction: row; gap: 8px; align-items: baseline; white-space: nowrap; max-width: none !important; }
@@ -106,12 +114,23 @@ html:has(.v-map), html:has(.v-map) body { height: 100%; overflow: hidden; oversc
 
   .invite { position: absolute; z-index: 10; top: 74px; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100vw - 28px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; animation: map-come 250ms both; }
   .invite p { margin: 0; font-size: 15px; text-align: center; }
-  .invite div { display: flex; gap: 6px; }
+  .invite div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .invite button { height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--sunk); color: var(--ink); font-size: 14px; font-weight: 550; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; transition: background-color 150ms, opacity 150ms; }
   .invite button:hover { background: var(--rule); }
   .invite button:first-child { background: var(--ink); color: var(--bg); }
   .invite button:first-child:hover { opacity: 0.85; }
+  .invite .ask { background: none !important; color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--rule); }
+  .invite .ask:hover { box-shadow: inset 0 0 0 1px var(--faint); opacity: 1 !important; }
   .invite svg { fill: currentColor; }
+
+  /* ---------- while it is being made ---------- */
+  .search.forming .pill { justify-content: center; padding: 0 20px; pointer-events: none; }
+  .search.forming span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+  .stage3 > div.name { position: absolute; left: 0; top: 0; box-sizing: border-box; }
+  .stage3 > div.name span { font-variant-numeric: tabular-nums; }
+  .search.forming ~ .invite p { font-variant-numeric: tabular-nums; }
+  .failed { position: absolute; left: 50%; top: 24vh; translate: -50% 0; width: min(500px, calc(100vw - 40px)); }
+  .failed > p { margin: 0 0 18px; font-size: 18px; line-height: 1.4; font-weight: 550; text-wrap: balance; }
 
   @media (max-width: 480px) { .pill code { display: none; } .invite button { padding: 0 11px; } }
 

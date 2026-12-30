@@ -57,8 +57,29 @@ npm install
 npm run dev
 ```
 
-With no index of your own, the app shows the sample (`public/data/sample.json`,
-three Kotlin files).
+With no index of your own, the app shows Mordi's backend, a public repo
+(`public/data/mordi.json`). `?data=data/sample.json` opens the small sample, three
+Kotlin files.
+
+## Map a public GitHub repo
+
+Paste its link under "Map your own repo", or open it directly:
+
+```
+/?repo=square/okhttp
+/?repo=owner/name/tree/main/some/folder
+```
+
+The browser reads the Java and Kotlin files from GitHub, finds the functions and works out
+which calls which. Nothing is built or run, and nothing goes to a server of ours. Tests are
+left out, and a repo with more than 1,500 files is shown in part. GitHub allows 60 lookups an
+hour for each visitor; a repo takes two, or one when it was open before and has not changed.
+
+Links are worked out from the source alone: names, imports, types and inheritance. On Mordi's
+backend that finds 612 of the 613 calls in the exact index below, and none that it does not
+have (leaving out five files that index was out of date for).
+Code that leans on types the source does not spell out will do less well. Where a call can't
+be placed it is left out.
 
 ## Index a repo
 
@@ -98,7 +119,11 @@ pass `--locals`; Android modules are not supported by the indexer.
 
 ```
 scripts/build-index.mjs   indexer runner and SCIP -> JSON converter (no dependencies)
+scripts/map-repo.mjs      maps a public GitHub repo to an index file, the way the site does
 sample/                   the small Kotlin project behind the sample index
+src/repo/                 a pasted GitHub link to an index, all in the browser: github.ts lists and
+                          fetches the files, read-java.ts and read-kotlin.ts say what is in each,
+                          link.ts works out what every name means, worker.ts runs them
 src/data/                 loading the index, lookup tables, and the call graph
                           (callGraph.ts: each usage belongs to the function it sits in)
                           and where work begins (flows.ts: routes, timers, listeners,

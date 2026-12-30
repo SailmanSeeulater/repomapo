@@ -10,6 +10,8 @@ sample/build/
 sample/.gradle/
 sample/.kotlin/
 
-# A local index holds the full source of whatever repo you indexed. Only the sample's is committed.
+# A local index holds the full source of whatever repo you indexed. The sample's is committed, and
+# Mordi's, which scripts/map-repo.mjs made from its public repo.
 public/data/*
 !public/data/sample.json
+!public/data/mordi.json

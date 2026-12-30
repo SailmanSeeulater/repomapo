@@ -70,7 +70,7 @@ export function ViewMenu({ view, onView, onSearch, onOpen, error }: { view: Plai
             <b>Search all code</b>
             <kbd>⌘K</kbd>
           </button>
-          <button type="button" onClick={close(onOpen)} title="Reads the file in your browser. Nothing is uploaded.">
+          <button type="button" onClick={close(onOpen)}>
             <b>Open another repo</b>
           </button>
           <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')}>

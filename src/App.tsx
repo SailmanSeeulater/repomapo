@@ -9,6 +9,9 @@ import { Space } from './space/Space'
 import { useTheme } from './theme'
 import { ThreadView, type ThreadsLink } from './threads/ThreadView'
 import { modelOf, type Model } from './data/model'
+import { Forming } from './repo/Forming'
+import { openRepo, type Progress } from './repo/open'
+import { OpenRepo } from './repo/Paste'
 import type { Index, Sym } from './types'
 import { readLink, writeLink, type Link, type View } from './url'
 import { hashTo, isPlain, PLAIN, thingIn, type PlainView } from './views/links'
@@ -29,6 +32,9 @@ export default function App() {
   const board = useRef<Partial<Link>>({ view: 'space' })
   const picker = useRef<HTMLInputElement>(null)
   const [searching, setSearching] = useState(false)
+  /** The dialog that asks for another repo. */
+  const [asking, setAsking] = useState(false)
+  const [progress, setProgress] = useState<Progress | null>(null)
   const dark = useTheme((s) => s.dark)
   const setTheme = useTheme((s) => s.set)
 
@@ -47,14 +53,17 @@ export default function App() {
     let stale = false
     setIndex(null)
     setError(null)
-    loadIndex(link.data).then(
+    setProgress(null)
+    const opened = link.repo ? openRepo(link.repo, (p) => !stale && setProgress(p)) : null
+    ;(opened?.index ?? loadIndex(link.data)).then(
       (i) => !stale && setIndex(i),
       (e) => !stale && setError(String(e?.message ?? e)),
     )
     return () => {
       stale = true
+      opened?.stop()
     }
-  }, [link.data])
+  }, [link.data, link.repo])
 
   useEffect(() => {
     const onPop = () => setLink(readLink(location.search))
@@ -63,7 +72,7 @@ export default function App() {
   }, [])
 
   /** A full link from the parts a view names; the index in use carries over. */
-  const fill = useCallback((next: Partial<Link>): Link => ({ view: 'home', focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null, ...next, data: next.data ?? link.data }), [link.data])
+  const fill = useCallback((next: Partial<Link>): Link => ({ view: 'home', focus: null, fn: null, orbit: false, flow: false, files: [], sym: null, at: null, ...next, data: next.repo ? null : (next.data ?? link.data), repo: next.data ? null : (next.repo ?? link.repo) }), [link.data, link.repo])
   const nav = useMemo<Nav>(
     () => ({
       href: (next) => location.pathname + writeLink(fill(next)),
@@ -101,11 +110,11 @@ export default function App() {
   const onThreads = useCallback(
     (t: ThreadsLink) => {
       threads.current = t
-      replace({ view: 'threads', data: link.data, files: t.files, sym: t.sym })
+      replace({ view: 'threads', data: link.data, repo: link.repo, files: t.files, sym: t.sym })
     },
-    [replace, link.data],
+    [replace, link.data, link.repo],
   )
-  const onPin = useCallback((path: string | null) => replace({ view: 'map', data: link.data, focus: path }), [replace, link.data])
+  const onPin = useCallback((path: string | null) => replace({ view: 'map', data: link.data, repo: link.repo, focus: path }), [replace, link.data, link.repo])
 
   const pick = async (file: File | undefined) => {
     if (!file) return
@@ -119,6 +128,15 @@ export default function App() {
     } catch (e) {
       setError(String((e as Error)?.message ?? e))
     }
+  }
+
+  const toRepo = (repo: string) => {
+    threads.current = null
+    board.current = { view: 'space' }
+    setPicked(null)
+    // asked again for the one that failed
+    if (repo === link.repo && error) return location.reload()
+    nav.go({ view: plain ?? 'home', repo })
   }
 
   const shown = picked ?? index
@@ -177,7 +195,7 @@ export default function App() {
         <h1 className="m-0 text-[22px] font-normal tracking-[-0.01em]">No index loaded.</h1>
         <p className="m-0">{error}</p>
         <p className="m-0 text-muted">
-          Build one with <code className="font-mono text-[0.9em]">npm run index -- /path/to/repo</code>, or open an index file with the button above.
+          Build one with <code className="font-mono text-[0.9em]">npm run index -- /path/to/repo</code>, or open a GitHub repo with the button above.
         </p>
       </div>
     )
@@ -197,14 +215,22 @@ export default function App() {
   const extras = (
     <>
       <input ref={picker} type="file" accept="application/json,.json" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
+      {asking && <OpenRepo onRepo={toRepo} onFile={() => picker.current?.click()} onClose={() => setAsking(false)} />}
       {searching && <Palette index={shown} view={link.view} onClose={() => setSearching(false)} />}
     </>
   )
+  if (link.repo && !(shown && (!plain || model?.index === shown)))
+    return (
+      <NavContext.Provider value={nav}>
+        <Forming key={link.repo} repo={link.repo} source={`https://github.com/${link.repo}`} progress={progress} error={shown ? null : error} onRepo={toRepo} />
+        {extras}
+      </NavContext.Provider>
+    )
   if (plain && !(error && !shown))
     return (
       <NavContext.Provider value={nav}>
-        {shown && model?.index === shown ? <PlainViews key={shown.source} view={plain} model={model} /> : <p className="reading" role="status">Reading the code</p>}
-        <ViewMenu view={plain} onView={toPlain} onSearch={() => setSearching(true)} onOpen={() => picker.current?.click()} error={error} />
+        {shown && model?.index === shown ? <PlainViews key={shown.source} view={plain} model={model} onRepo={toRepo} onAsk={() => setAsking(true)} /> : <p className="reading" role="status">Reading the code</p>}
+        <ViewMenu view={plain} onView={toPlain} onSearch={() => setSearching(true)} onOpen={() => setAsking(true)} error={error} />
         {extras}
       </NavContext.Provider>
     )
@@ -234,8 +260,8 @@ export default function App() {
               </span>
             )}
             {shown && <span className="truncate text-muted max-[900px]:hidden">{shown.source}</span>}
-            <button className="btn" onClick={() => picker.current?.click()} title="Reads the file in your browser. Nothing is uploaded.">
-              Open an index
+            <button className="btn" onClick={() => setAsking(true)}>
+              Open another repo
             </button>
             <button className="btn" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light' : 'Switch to dark'} title={dark ? 'Switch to light' : 'Switch to dark'}>
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">

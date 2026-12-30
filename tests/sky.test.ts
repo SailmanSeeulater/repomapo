@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { Folder } from '../src/data/model'
 import { N, within } from '../src/views/map/geometry'
 import { Sky } from '../src/views/map/sky'
 
-const folder = (path: string, n: number) => ({ path, name: path, parts: Array.from({ length: n }), to: new Map() }) as unknown as Folder
+const folder = (path: string, n: number) => ({ path, size: n })
 const repo = Object.entries({ service: 134, repository: 70, feeds: 67, push: 61, exception: 54, controller: 51, together: 33, config: 18, model: 18, mail: 17, dto: 2, backend: 1 }).map(([p, n]) => folder(p, n))
 const wide = { x: 20, y: 124, w: 1240, h: 656 }
 const lands = { wide, narrow: { x: 20, y: 158, w: 660, h: 588 }, phone: { x: 20, y: 178, w: 335, h: 434 } }

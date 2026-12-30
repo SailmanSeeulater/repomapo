@@ -41,6 +41,10 @@ export interface IndexMeta {
   toolVersion?: string
   repo?: string
   generated?: string
+  /** The public commit it was made from. */
+  from?: { url: string; commit: string; path?: string }
+  /** How many files of code are not in it, when the repo was too big. */
+  left?: number
   stats?: { symbols?: number; refs?: number; files?: number; libs?: number }
 }
 

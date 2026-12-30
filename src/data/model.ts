@@ -1,6 +1,7 @@
 // What the plain views (src/views) share: an index and the runs recorded for it, as things the app
 // does, each with its steps. Every number and every order comes from the data. The sentences are
 // derived from function names and addresses by rule (sentence(), below).
+import { areasOf, namesOf } from './areas'
 import { calls, isType, qualifiedName } from './callGraph'
 import { entryPoints, flowFrom, type EntryKind } from './flows'
 import { baseName, dirName, isTestPath } from './index'
@@ -102,13 +103,17 @@ const words = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/(
 const one = (w: string) => (/ies$/.test(w) ? w.slice(0, -3) + 'y' : /ss$|us$|is$/.test(w) ? w : w.replace(/s$/, ''))
 const ROLE = /(Controller|Service|Repository|Scheduler|Notifier|Handler|Impl|Config|Client|Util|Utils|Store|Composer|Filter|Entity|Mapper)$/
 const VERB: Record<string, string> = { get: 'load', fetch: 'load', list: 'list', config: 'load', log: 'log', login: 'log in', logout: 'log out', forgot: 'send a password reset', exists: 'check', require: 'check', is: 'check', has: 'check', to: 'turn into', of: 'build', tick: 'send due', handle: 'handle' }
-const VERBISH = new Set('get fetch list find load create add save update change set delete remove clear register login logout refresh forgot reset sync connect disconnect import export generate archive restore accept preview revoke subscribe unsubscribe test record log post leave snapshot tick send check require validate verify issue publish notify count exists is has build make parse render read write apply normalize hash encode decode encrypt decrypt sign handle compose do on mark touch purge expire evict put push pull run start stop init resolve ensure assert deliver enqueue schedule cancel to of'.split(' '))
+const VERBISH = new Set('get fetch list find load create add save update change set delete remove clear register login logout refresh forgot reset sync connect disconnect import export generate archive restore accept preview revoke subscribe unsubscribe test record log post leave snapshot tick send check require validate verify issue publish notify count exists is has build make parse render read write apply normalize hash encode decode encrypt decrypt sign handle compose do on mark touch purge expire evict put push pull run start stop init resolve ensure assert deliver enqueue schedule cancel to of process show display search insert compute calculate execute convert submit select open close move replace merge launch print authenticate copy enable disable toggle'.split(' '))
 const GENERIC = new Set(['config', 'stats', 'limit', 'preferences', 'week', 'places', 'reminder'])
 const BY_METHOD: Record<string, string> = { GET: 'load', POST: 'send', PUT: 'update', PATCH: 'update', DELETE: 'delete' }
 
 /** A function's name as a short sentence, with the noun taken from its class when the name leaves it out. */
 export function sentence(index: Index, s: Sym, method: string | null = null, path: string | null = null): string {
   if (s.name === 'doFilterInternal') return 'Filter requests: ' + words(qualifiedName(index, s).split('.')[0].replace(ROLE, '')).join(' ')
+  if (s.name === 'main') {
+    const of = words((qualifiedName(index, s).split('.').at(-2) ?? baseName(index.files[s.def.file].path).replace(/\.\w+$/, '')).replace(/Kt$/, ''))
+    return 'Start ' + (of.join(' ') === 'main' ? 'the program' : of.join(' '))
+  }
   if (s.kind === 'constructor') return 'Build ' + words(qualifiedName(index, s).split('.')[0]).join(' ')
   const w = words(s.name)
   let owner = index.graph.parent.get(s.id)
@@ -142,7 +147,8 @@ const models = new WeakMap<Index, Promise<Model>>()
 export function modelOf(index: Index): Promise<Model> {
   const had = models.get(index)
   if (had) return had
-  const made = recorded().then((runs) => buildModel(index, runs))
+  // a repo read from GitHub was never run
+  const made = (index.meta.tool === 'repomapo' ? Promise.resolve([]) : recorded()).then((runs) => buildModel(index, runs))
   models.set(index, made)
   return made
 }
@@ -159,13 +165,15 @@ async function recorded(): Promise<Run[]> {
 
 /** Runs that touch none of the index's starting points (another program's, say) are left out. */
 export function buildModel(index: Index, all: Run[]): Model {
-
+  const area = areasOf(index.files.map((f) => f.path).filter((p) => !isTestPath(p)))
+  const names = namesOf(area.values())
+  const areaOf = (path: string) => area.get(dirName(path)) ?? dirName(path)
   const parts = new Map<string, Part>()
   const part = (s: Sym): Part => {
     const had = parts.get(s.id)
     if (had) return had
     const path = index.files[s.def.file].path
-    const p = { id: s.id, sym: s, title: sentence(index, s), name: qualifiedName(index, s), folder: baseName(dirName(path)) || 'root', file: baseName(path), line: s.def.line }
+    const p = { id: s.id, sym: s, title: sentence(index, s), name: qualifiedName(index, s), folder: names.get(areaOf(path)) ?? (baseName(dirName(path)) || 'root'), file: baseName(path), line: s.def.line }
     parts.set(s.id, p)
     return p
   }
@@ -208,15 +216,15 @@ export function buildModel(index: Index, all: Run[]): Model {
   for (const s of index.syms) {
     const path = index.files[s.def.file].path
     if (!['method', 'function', 'constructor'].includes(s.kind) || isTestPath(path)) continue
-    const dir = dirName(path)
-    const f = byPath.get(dir) ?? byPath.set(dir, { name: baseName(dir) || 'root', path: dir, parts: [], files: 0, to: new Map() }).get(dir)!
+    const dir = areaOf(path)
+    const f = byPath.get(dir) ?? byPath.set(dir, { name: names.get(dir)!, path: dir, parts: [], files: 0, to: new Map() }).get(dir)!
     f.parts.push(part(s))
     for (const l of calls(index, s)) {
-      const to = dirName(index.files[l.sym.def.file].path)
-      if (to !== dir && !isTestPath(to + '/')) f.to.set(to, (f.to.get(to) ?? 0) + l.at.length)
+      const at = index.files[l.sym.def.file].path, to = areaOf(at)
+      if (to !== dir && !isTestPath(at)) f.to.set(to, (f.to.get(to) ?? 0) + l.at.length)
     }
   }
-  for (const f of byPath.values()) f.files = new Set(f.parts.map((p) => p.file)).size
+  for (const f of byPath.values()) f.files = new Set(f.parts.map((p) => p.sym.def.file)).size
   const folders = [...byPath.values()].sort((a, b) => b.parts.length - a.parts.length)
   return {
     index,

@@ -68,13 +68,16 @@ export function makeTrip(thing: Thing, runId?: string, inside?: string): Trip {
 /**
  * Three requests to begin with, each about something different: the first one shows work the code
  * does not lead to directly, the others are recorded often and reach many folders. With nothing
- * recorded, the ones whose code leads furthest.
+ * recorded, the ones that cross the most areas without going on for too long.
  */
 export function beginnings(model: Model): Thing[] {
   const reach = (t: Thing) => t.runs.length * new Set(t.runs[0].steps.map((s) => s.folder)).size
   if (!model.stats.runs) {
     const works = model.things.filter((t) => t.kind === 'http' || t.kind === 'job')
-    return (works.length ? [...works] : [...model.things]).sort((a, b) => b.plan.length - a.plan.length).slice(0, 3)
+    const worth = (t: Thing) => new Set(t.plan.map((s) => s.folder)).size * 2 + Math.min(t.plan.length, 8) / 4 - Math.max(0, t.plan.length - 14) * 0.4
+    const out: Thing[] = []
+    for (const t of (works.length ? [...works] : [...model.things]).sort((a, b) => worth(b) - worth(a))) if (out.length < 3 && !out.some((o) => o.group === t.group || o.title === t.title)) out.push(t)
+    return out
   }
   const ran = model.things.filter((t) => t.kind === 'http' && t.runs.length).sort((a, b) => reach(b) - reach(a))
   const odd = ran.find((t) => t.runs[0].steps.some((s) => s.unplanned))
